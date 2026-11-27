@@ -1,0 +1,74 @@
+// Prisma schema for Customer Intelligence Platform
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Baseline model for Phase 1 connectivity verification
+model HealthCheck {
+  id        String   @id @default(uuid())
+  service   String   @default("backend")
+  status    String   @default("ok")
+  checkedAt DateTime @default(now())
+
+  @@map("health_checks")
+}
+
+// Platform Settings & User Modeling Preferences (Step 2)
+model PlatformSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  valueJson   Json
+  description String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+
+  @@map("platform_settings")
+}
+
+// Dataset Metadata Entity (Pre-Notebook Foundation)
+model Dataset {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  pipeline    String   // 'retail-segmentation' | 'churn-prediction'
+  purpose     String
+  sourceUrl   String?  @map("source_url")
+  license     String?
+  format      String
+  status      String   @default("REGISTERED") // 'REGISTERED' | 'FILE_RECEIVED' | 'PROFILED'
+  description String?
+  filePath    String?  @map("file_path")
+  rowCount    Int?     @map("row_count")
+  columnCount Int?     @map("column_count")
+  missingValues Int?   @map("missing_values")
+  duplicateRows Int?   @map("duplicate_rows")
+  schemaCompatible Boolean? @map("schema_compatible")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("datasets")
+}
+
+// Churn Prediction History (Step 4 - PredictionRun)
+model PredictionRun {
+  id              String   @id @default(uuid())
+  modelVersion    String   @map("model_version")
+  inputRecord     Json     @map("input_record")
+  prediction      Int
+  predictionLabel String   @map("prediction_label")
+  churnProbability Float   @map("churn_probability")
+  retentionProbability Float @map("retention_probability")
+  message         String
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("prediction_runs")
+  @@index([createdAt])
+  @@index([modelVersion])
+}

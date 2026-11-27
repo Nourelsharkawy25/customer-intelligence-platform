@@ -1,0 +1,80 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Raw dataset files (download via notebooks/data/download_datasets.py)
+notebooks/data/*.csv
+notebooks/data/*.xlsx
+notebooks/data/*.xls
+notebooks/data/*.parquet
+notebooks/data/*.zip
+
+# Production builds
+dist/
+*/dist/
+build/
+*/build/
+
+# Environment files
+.env
+.env*.local
+*.env
+!.env.example
+!*/.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS and IDE files
+.DS_Store
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Testing & Coverage
+coverage/
+*/coverage/
+
+# Jupyter Notebooks & Python
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+
+# Local databases and volumes
+*.sqlite
+*.db
+pgdata/
+cip_postgres_data/
+
+# Raw Datasets & Storage (Do not commit large data files)
+/data/
+/storage/
+backend/storage/
+*.csv
+*.parquet
+*.xlsx
+*.xls
+!frontend/src/data/**
+
+# Model Artifacts & Binaries
+*.joblib
+*.pkl
+*.pickle
+*.onnx
+*.pt
+*.h5
+/models/
+ml-service/models/
