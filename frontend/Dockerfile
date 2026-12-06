@@ -4,13 +4,14 @@ FROM node:22-slim AS builder
 WORKDIR /app
 
 COPY package*.json ./
-COPY node_modules ./node_modules/
+RUN npm ci
 
-COPY . .
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src/ ./src/
 RUN npm run build
 
-# Stage 2: Serve via Nginx reverse proxy
-FROM nginx:alpine
+# Stage 2: Serve static assets and proxy /api via Nginx
+FROM nginx:alpine AS runner
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf

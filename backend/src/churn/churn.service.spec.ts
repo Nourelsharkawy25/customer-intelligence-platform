@@ -12,6 +12,7 @@ describe('ChurnService', () => {
   let mockMlClient: {
     predictSingle: jest.Mock;
     predictBatch: jest.Mock;
+    explainPrediction: jest.Mock;
   };
   let mockPrisma: {
     predictionRun: {
@@ -39,6 +40,7 @@ describe('ChurnService', () => {
     mockMlClient = {
       predictSingle: jest.fn(),
       predictBatch: jest.fn(),
+      explainPrediction: jest.fn(),
     };
     mockPrisma = {
       predictionRun: {
@@ -133,8 +135,41 @@ describe('ChurnService', () => {
     });
   });
 
+  describe('explainSingle', () => {
+    it('should forward normalized record to ML client for SHAP explanation', async () => {
+      const mockExplanation = {
+        model_name: 'Gradient Boosting(Tuned)',
+        prediction: 0,
+        prediction_label: 'Stayed',
+        churn_probability: 0.4528,
+        baseline_churn_probability: 0.5608,
+        features: [
+          {
+            feature: 'Support Calls',
+            value: 3,
+            shap_value: -0.0581,
+            impact: 'decreases_churn' as const,
+          },
+        ],
+        interpretation: 'SHAP values represent feature contributions.',
+      };
+      mockMlClient.explainPrediction.mockResolvedValue(mockExplanation);
+
+      const result = await service.explainSingle(sampleValidDto);
+      expect(result).toEqual(mockExplanation);
+      expect(mockMlClient.explainPrediction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          Age: 42,
+          Gender: 'Female',
+          'Support Calls': 3,
+          'Total Spend': 1800.5,
+        }),
+      );
+    });
+  });
+
   describe('predictBatch', () => {
-    it('should forward batch of prepared records to ML client', async () => {
+    it('should forward batch of prepared records to ML client and compute summary metrics', async () => {
       const mockBatchResult = {
         count: 2,
         predictions: [
@@ -161,7 +196,15 @@ describe('ChurnService', () => {
       };
 
       const result = await service.predictBatch(batchDto);
-      expect(result).toEqual(mockBatchResult);
+      expect(result.count).toBe(2);
+      expect(result.total_records).toBe(2);
+      expect(result.churn_count).toBe(1);
+      expect(result.retention_count).toBe(1);
+      expect(result.churn_count! + result.retention_count!).toBe(result.total_records);
+      expect(result.average_churn_probability).toBeCloseTo((0.85 + 0.12) / 2, 5);
+      expect(result.model_name).toBe('Gradient Boosting(Tuned)');
+      expect(result.timestamp).toBeDefined();
+      expect(result.predictions).toEqual(mockBatchResult.predictions);
       expect(mockMlClient.predictBatch).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({ Age: 42 }),

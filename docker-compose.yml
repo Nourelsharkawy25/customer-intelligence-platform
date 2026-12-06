@@ -3,14 +3,19 @@ services:
     image: postgres:18
     container_name: cip-postgres
     restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cip_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cip_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-customer_intelligence}
     ports:
       - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - cip_postgres_data:/var/lib/postgresql
+    networks:
+      - cip-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cip_user} -d ${POSTGRES_DB:-customer_intelligence}"]
       interval: 5s
@@ -20,22 +25,27 @@ services:
 
   ml-service:
     build:
-      context: ./ml-service
+      context: ./Ai
       dockerfile: Dockerfile
     image: cip-ml-service:latest
     container_name: cip-ml-service
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - HOST=0.0.0.0
-      - PORT=8000
+      HOST: 0.0.0.0
+      PORT: ${ML_PORT:-8000}
+    ports:
+      - "${ML_PORT:-8000}:8000"
+    networks:
+      - cip-network
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
       timeout: 5s
       retries: 5
-      start_period: 5s
+      start_period: 10s
 
   backend:
     build:
@@ -44,14 +54,24 @@ services:
     image: cip-backend:latest
     container_name: cip-backend
     restart: unless-stopped
-    ports:
-      - "3001:3001"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      PORT: 3001
+      PORT: ${PORT:-3001}
       NODE_ENV: production
-      FRONTEND_URL: http://localhost:3000
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-cip_user}:${POSTGRES_PASSWORD:-cip_dev_password}@postgres:5432/${POSTGRES_DB:-customer_intelligence}?schema=public"
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-cip_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-customer_intelligence}?schema=public"
       ML_SERVICE_URL: http://ml-service:8000
+      STORAGE_PATH: /app/storage
+    ports:
+      - "${PORT:-3001}:3001"
+    volumes:
+      - cip_backend_storage:/app/storage
+    networks:
+      - cip-network
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,7 +82,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 15s
 
   frontend:
     build:
@@ -71,12 +91,29 @@ services:
     image: cip-frontend:latest
     container_name: cip-frontend
     restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - cip-network
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+networks:
+  cip-network:
+    driver: bridge
 
 volumes:
   cip_postgres_data:
     name: cip_postgres_data
+  cip_backend_storage:
+    name: cip_backend_storage

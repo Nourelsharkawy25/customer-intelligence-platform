@@ -1,0 +1,29 @@
+# Exclude local environments, caches, raw datasets, and non-runtime artifacts
+.venv/
+venv/
+env/
+__pycache__/
+*/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+
+# Raw datasets and experimental notebooks
+Datasets/
+*.ipynb
+
+# Non-runtime deployment visualizations & experimental dumps
+deployment/gradient_boosting_shap_values.npy
+deployment/gradient_boosting_summary.png
+deployment/gradient_boosting_importance.png
+deployment/gradient_boosting_permutation_importance.csv
+deployment/gradient_boosting_rank_comparison.csv
+deployment/shap_sample.pkl
+deployment/shap_sample_encoded.pkl
+deployment/shap_background.pkl

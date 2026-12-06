@@ -1,6 +1,5 @@
 {
   "name": "Customer Intel - Retention ML Workbench",
   "description": "Enterprise Customer Intelligence & Retention ML Platform for RFM clustering, churn prediction, TreeSHAP explainability, scenario simulation, and MLOps governance.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": []
 }

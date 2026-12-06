@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { NavigationPath } from '../types';
 import { checkSystemHealth, SystemStatus } from '../api/health';
-import { Menu, User, Activity } from 'lucide-react';
+import { Menu, User } from 'lucide-react';
 
 interface HeaderProps {
   currentPath: NavigationPath;
@@ -85,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
               : systemStatus.state === 'db-degraded'
               ? `Backend Online, but PostgreSQL is Unavailable: ${systemStatus.errorDetails ?? 'No DB connection'}`
               : systemStatus.state === 'backend-offline'
-              ? 'Backend API Server is Offline (http://localhost:3001)'
+              ? 'Backend API Server is Offline'
               : 'Checking API & Database connectivity...'
           }
         >

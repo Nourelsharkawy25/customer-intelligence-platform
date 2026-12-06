@@ -170,8 +170,9 @@ export class SettingsService {
 
   private async checkPostgresService(): Promise<ServiceNodeDto> {
     const dbHealth = await this.prisma.checkDatabaseHealth();
+    const pgHost = process.env.POSTGRES_HOST || 'localhost';
     const port = process.env.POSTGRES_PORT || '5433';
-    const host = `localhost:${port}`;
+    const host = `${pgHost}:${port}`;
 
     return {
       id: 'srv-4',

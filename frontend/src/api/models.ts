@@ -10,6 +10,8 @@ export interface ModelSummary {
   numberOfFeatures: number;
   features: string[];
   classes: Record<string, string>;
+  positiveClass?: number | string;
+  threshold?: number;
   evaluationMetrics: Record<string, number>;
   source: string;
 }
@@ -20,8 +22,22 @@ export interface ModelEvaluation {
   targetColumn: string;
   evaluationMetrics: Record<string, number>;
   predictionClasses: Record<string, string>;
+  positiveClass?: number | string;
+  threshold?: number;
   isRealData: boolean;
   retrievedAt: string;
+}
+
+export interface FeatureImportanceItem {
+  feature: string;
+  mean_abs_shap_value: number;
+}
+
+export interface FeatureImportanceResponse {
+  model_name: string;
+  method: string;
+  feature_names: string[];
+  feature_importance: FeatureImportanceItem[];
 }
 
 /**
@@ -37,4 +53,11 @@ export async function fetchModels(): Promise<ModelSummary[]> {
 export async function fetchModelEvaluation(modelId?: string): Promise<ModelEvaluation> {
   const url = modelId ? `/models/evaluation?modelId=${encodeURIComponent(modelId)}` : '/models/evaluation';
   return apiFetch<ModelEvaluation>(url);
+}
+
+/**
+ * Fetch global SHAP feature importance from the active model.
+ */
+export async function fetchFeatureImportance(): Promise<FeatureImportanceResponse> {
+  return apiFetch<FeatureImportanceResponse>('/models/feature-importance');
 }

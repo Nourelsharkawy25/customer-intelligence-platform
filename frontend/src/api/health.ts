@@ -70,7 +70,7 @@ export async function checkSystemHealth(): Promise<SystemStatus> {
     return {
       state: 'backend-offline',
       lastChecked: new Date(),
-      errorDetails: 'Backend API server is unreachable at http://localhost:3001',
+      errorDetails: 'Backend API server is unreachable',
     };
   }
 

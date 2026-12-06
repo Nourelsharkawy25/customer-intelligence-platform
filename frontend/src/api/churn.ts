@@ -24,20 +24,40 @@ export interface ChurnPredictionResult {
 }
 
 export interface BatchPredictionItem {
-  customer_index: number;
+  customer_index?: number;
   prediction: 0 | 1;
   prediction_label: string;
   churn_probability: number;
   retention_probability: number;
+  message?: string;
 }
 
 export interface BatchPredictionResult {
-  total_records: number;
-  churn_count: number;
-  retention_count: number;
+  count?: number;
+  total_records?: number;
+  churn_count?: number;
+  retention_count?: number;
+  average_churn_probability?: number;
   predictions: BatchPredictionItem[];
+  model_name?: string;
+  timestamp?: string;
+}
+
+export interface ShapFeatureImpact {
+  feature: string;
+  value: number | string;
+  shap_value: number;
+  impact: 'increases_churn' | 'decreases_churn' | 'no_effect';
+}
+
+export interface ChurnExplanationResult {
   model_name: string;
-  timestamp: string;
+  prediction: 0 | 1;
+  prediction_label: 'Stayed' | 'Churned' | string;
+  churn_probability: number;
+  baseline_churn_probability: number;
+  features: ShapFeatureImpact[];
+  interpretation: string;
 }
 
 /**
@@ -45,6 +65,16 @@ export interface BatchPredictionResult {
  */
 export async function predictChurn(input: CustomerPredictionInput): Promise<ChurnPredictionResult> {
   return apiFetch<ChurnPredictionResult>('/churn/predict', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Explain a single customer churn prediction with SHAP values.
+ */
+export async function explainChurn(input: CustomerPredictionInput): Promise<ChurnExplanationResult> {
+  return apiFetch<ChurnExplanationResult>('/churn/explain', {
     method: 'POST',
     body: JSON.stringify(input),
   });

@@ -17,16 +17,10 @@ import {
   Play,
   Table,
   Info,
-  FileText,
-  Layers,
   ArrowRight,
   Brain,
-  Check,
-  X,
   FileSpreadsheet,
-  Download,
-  ChevronDown,
-  ChevronUp
+  Download
 } from 'lucide-react';
 
 interface DatasetsViewProps {
@@ -122,8 +116,7 @@ export const DatasetsView: React.FC<DatasetsViewProps> = ({ onNavigate }) => {
 
   const exportFullResultsCsv = (
     result: BatchPredictionResult,
-    previewRows: Record<string, any>[],
-    columns: string[]
+    previewRows: Record<string, any>[]
   ) => {
     if (!result.predictions || result.predictions.length === 0) return;
 
@@ -142,7 +135,7 @@ export const DatasetsView: React.FC<DatasetsViewProps> = ({ onNavigate }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `churn_batch_results_${result.model_name}_${Date.now()}.csv`);
+    link.setAttribute('download', `churn_batch_results_${result.model_name || 'gradient_boosting'}_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -309,32 +302,44 @@ export const DatasetsView: React.FC<DatasetsViewProps> = ({ onNavigate }) => {
             </div>
 
             {/* Batch Prediction Result Banner */}
-            {batchPredictionResult && (
+            {batchPredictionResult && (() => {
+              const preds = batchPredictionResult.predictions || [];
+              const totalRecords =
+                batchPredictionResult.total_records ?? batchPredictionResult.count ?? preds.length;
+              const retentionCount =
+                batchPredictionResult.retention_count ??
+                preds.filter((p) => p.prediction === 0).length;
+              const churnCount =
+                batchPredictionResult.churn_count ??
+                preds.filter((p) => p.prediction === 1).length;
+              const modelName = batchPredictionResult.model_name || 'Gradient Boosting(Tuned)';
+
+              return (
               <div className="p-4 rounded-xl bg-surface-container border border-primary/30 text-on-surface space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="font-headline-sm text-label-md font-semibold text-primary flex items-center gap-2">
                     <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                    Batch Prediction Finished &bull; Model: {batchPredictionResult.model_name}
+                    Batch Prediction Finished &bull; Model: {modelName}
                   </div>
                   <span className="text-xs font-mono text-outline">
-                    Total Evaluated: {batchPredictionResult.total_records}
+                    Total Evaluated: {totalRecords}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono pt-1">
                   <div className="p-2 rounded bg-surface-container-lowest border border-outline-variant">
                     <span className="text-outline">Retained (0): </span>
-                    <strong className="text-emerald-400">{batchPredictionResult.retention_count}</strong>
+                    <strong className="text-emerald-400">{retentionCount}</strong>
                   </div>
                   <div className="p-2 rounded bg-surface-container-lowest border border-outline-variant">
                     <span className="text-outline">Churned (1): </span>
-                    <strong className="text-rose-400">{batchPredictionResult.churn_count}</strong>
+                    <strong className="text-rose-400">{churnCount}</strong>
                   </div>
                   <div className="p-2 rounded bg-surface-container-lowest border border-outline-variant">
                     <span className="text-outline">Churn Rate: </span>
                     <strong className="text-primary">
-                      {batchPredictionResult.total_records > 0
-                        ? ((batchPredictionResult.churn_count / batchPredictionResult.total_records) * 100).toFixed(1)
-                        : 0}%
+                      {totalRecords > 0
+                        ? ((churnCount / totalRecords) * 100).toFixed(1)
+                        : '0.0'}%
                     </strong>
                   </div>
                   <div className="p-2 rounded bg-surface-container-lowest border border-outline-variant">
@@ -352,7 +357,7 @@ export const DatasetsView: React.FC<DatasetsViewProps> = ({ onNavigate }) => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => exportFullResultsCsv(batchPredictionResult, uploadedPreviewRows, uploadedQualityReport?.columns || [])}
+                        onClick={() => exportFullResultsCsv(batchPredictionResult, uploadedPreviewRows)}
                         className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-on-primary font-body-sm text-body-sm font-semibold transition-all shadow-sm cursor-pointer shrink-0"
                       >
                         <Download className="w-4 h-4" />
@@ -412,7 +417,8 @@ export const DatasetsView: React.FC<DatasetsViewProps> = ({ onNavigate }) => {
                   </div>
                 )}
               </div>
-            )}
+            );
+            })()}
 
             {batchPredictionError && (
               <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">

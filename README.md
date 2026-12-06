@@ -1,133 +1,212 @@
 # Customer Intelligence Platform
 
-A full-stack enterprise analytics platform integrating transaction-level customer segmentation, churn prediction, explainable AI (SHAP), and model lifecycle governance.
+A full-stack, containerized customer analytics and retention workbench integrating live **Customer Churn Prediction**, **SHAP Explainability** (global feature importance & per-customer attribution), **CSV Data Quality Profiling**, **Batch Scoring**, and **Retention Scenario Simulation**.
 
 ---
 
-## 1. Project Architecture & Current Implementation Status
+## 1. Project Overview & Architecture
 
-The platform is developed in modular, verified increments:
+The platform follows a decoupled four-service microservice architecture:
 
-- **Frontend (`frontend/`):** React 19, TypeScript, Tailwind CSS, Vite 8 development server running on port `3000`. Features real backend connectivity monitoring, dataset selector synchronized with PostgreSQL metadata, and system topology preferences.
-- **Backend (`backend/`):** NestJS REST API runtime running on Node.js 26 (port `3001`). Features Prisma ORM, CORS configuration, centralized error handling, and structured modules:
-  - `HealthModule`: Liveness (`GET /api/health`) and database readiness (`GET /api/health/ready`).
-  - `SettingsModule`: Persistent user preferences (`GET/PUT /api/settings`) and live service topology probes (`GET /api/services`, `POST /api/services/:id/ping`).
-  - `DatasetsModule`: Dataset metadata registration and listing (`GET /api/datasets`, `GET /api/datasets/:keyOrId`).
-- **Database:** PostgreSQL 18 running in a dedicated Docker container (`cip-postgres`) on host port `5433` with data stored on a persistent named Docker volume (`cip_postgres_data`).
-- **ML Services & Notebooks (`notebooks/`, `ml-service/`):**
-  - **Status: Pre-Notebook Readiness.**
-  - Model training, exploratory data analysis, and the Python ML inference service are **not yet implemented**.
-  - All experimental data science is designed to be performed independently by the student in Jupyter notebooks following [`docs/notebook-contract.md`](./docs/notebook-contract.md).
-
----
-
-## 2. Prerequisites & Local Environment
-
-- **Node.js:** `v26.x`
-- **Docker & Docker Compose:** Docker `29.x`+, Compose `v5.x`+
-- **Host OS:** Linux (Fedora 44 / Red Hat family, or Ubuntu/Debian)
-
----
-
-## 3. Getting Started
-
-### 3.1 Start the PostgreSQL Database
-
-Start the isolated PostgreSQL container using Docker Compose:
-
-```bash
-docker compose up -d postgres
+```text
+┌─────────────────────────┐      /api/*      ┌──────────────────────────┐      HTTP/JSON      ┌───────────────────────────┐
+│   Frontend Workbench    │ ───────────────▶ │    Backend API Gateway   │ ──────────────────▶ │     Python ML Service     │
+│  React 19 + Vite/Nginx  │                  │   NestJS 11 + Prisma 6   │                     │   FastAPI + scikit-learn  │
+│       Port :3000        │                  │        Port :3001        │                     │         Port :8000        │
+└─────────────────────────┘                  └──────────────────────────┘                     └───────────────────────────┘
+                                                           │
+                                                           ▼
+                                             ┌──────────────────────────┐
+                                             │   PostgreSQL 18 (DB)     │
+                                             │  Migrations & Lineage    │
+                                             │  Host :5433 / Net :5432  │
+                                             └──────────────────────────┘
 ```
 
-Verify that the container is healthy:
+### Core Capabilities
+- **System Overview & Telemetry (`/api/health`, `/api/services`, `/api/settings`):** Real-time liveness and database readiness probes, microservice latency monitoring, and persistent platform preferences.
+- **Live Churn Prediction (`/api/churn/predict`, `/api/churn/predict/batch`, `/api/churn/history`):** Scores individual customer profiles or batch datasets across 12 features using an exported tuned `HistGradientBoostingClassifier` pipeline and persists prediction runs in PostgreSQL.
+- **Explainable AI (`/api/churn/explain`, `/api/models/feature-importance`):** Computes local per-customer SHAP explanations and exposes global mean absolute SHAP feature rankings.
+- **Dataset Ingestion & Profiling (`/api/datasets/upload`, `/api/datasets/:keyOrId/churn/predict`):** Profiles uploaded `.csv` files (row/column counts, nulls, duplicates, schema validation) and runs batch churn inference.
+- **Model Evaluation & Scenario Simulation (`/api/models/evaluation`, `/api/scenarios/simulate`):** Displays held-out test metrics, confusion matrix outcomes, benchmark comparisons, and retention campaign ROI simulations.
 
-```bash
-docker ps --filter "name=cip-postgres"
+---
+
+## 2. Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, Nginx (container runtime) |
+| **Backend API** | NestJS 11, TypeScript, Prisma ORM 6, `class-validator`, `class-transformer` |
+| **Database** | PostgreSQL 18 |
+| **ML Microservice** | Python 3.12, FastAPI, Pydantic v2, scikit-learn 1.6.1, SHAP 0.54.1, pandas, NumPy, joblib, Uvicorn |
+| **Testing & Tooling** | Jest, Supertest, Pytest, FastAPI `TestClient`, TypeScript (`tsc --noEmit`) |
+| **Infrastructure** | Docker, Multi-stage Dockerfiles, Docker Compose |
+
+---
+
+## 3. Project Structure
+
+```text
+customer-intelligence-platform/
+├── Ai/                             # Python FastAPI ML inference & SHAP service
+│   ├── app/                        # FastAPI entrypoint, model loader, schemas, prediction & SHAP services
+│   ├── deployment/                 # Exported joblib model pipeline, metadata JSONs, and SHAP background artifacts
+│   ├── tests/                      # Pytest API & validation test suite
+│   ├── customer-churn.ipynb        # Model training, evaluation & artifact export notebook
+│   ├── Dockerfile                  # Production ML service container image
+│   ├── .dockerignore
+│   ├── .env.example
+│   └── requirements.txt
+├── backend/                        # NestJS REST API gateway & Prisma ORM
+│   ├── prisma/                     # Prisma schema and PostgreSQL migrations
+│   ├── src/
+│   │   ├── churn/                  # Single, batch, explainability & history endpoints
+│   │   ├── common/                 # Global HTTP exception filter
+│   │   ├── datasets/               # Dataset catalog, CSV upload profiling & batch scoring
+│   │   ├── health/                 # Liveness & DB readiness probes
+│   │   ├── ml-client/              # Typed HTTP client for the FastAPI ML service
+│   │   ├── models/                 # Model metadata, evaluation & feature importance endpoints
+│   │   ├── prisma/                 # Prisma client lifecycle & health checks
+│   │   ├── scenarios/              # Retention campaign ROI simulator
+│   │   └── settings/               # Persistent platform settings & service topology probes
+│   ├── test/                       # End-to-end (E2E) test suite
+│   ├── Dockerfile                  # Multi-stage production backend image
+│   ├── .dockerignore
+│   └── .env.example
+├── frontend/                       # React 19 + Vite workbench UI
+│   ├── src/
+│   │   ├── api/                    # Typed REST API client modules
+│   │   ├── components/             # Header & responsive Sidebar navigation
+│   │   └── views/                  # Overview, Churn Analysis, Model Evaluation, Datasets & Segmentation views
+│   ├── Dockerfile                  # Multi-stage Vite build + Nginx reverse proxy image
+│   ├── nginx.conf                  # Static asset serving & /api/* proxy to backend
+│   ├── .dockerignore
+│   └── .env.example
+├── docs/                           # Architecture, dataset & notebook contracts
+├── docker-compose.yml              # Full-stack service orchestration
+├── .env.example                    # Root environment variables template
+└── .gitignore
 ```
 
-### 3.2 Configure the Backend Environment
+---
 
-In `backend/`, copy the example environment configuration:
+## 4. Prerequisites & Local Setup
+
+### Prerequisites
+- **Docker & Docker Compose** (Docker Compose v2+)
+- **Node.js** `v22+` and `npm` (for running backend/frontend outside Docker)
+- **Python 3.12** (recommended for `Ai/`, matching the `scikit-learn==1.6.1` serialized model)
+
+### 4.1 Clone & Configure Environment Variables
 
 ```bash
-cd backend
+git clone <repository-url>
+cd customer-intelligence-platform
+
+# Create root .env for Docker Compose and set a strong POSTGRES_PASSWORD
 cp .env.example .env
 ```
 
-Ensure `backend/.env` points to the dedicated port `5433`:
+Edit `.env` and update `POSTGRES_PASSWORD` (and the matching password inside `DATABASE_URL`). Never commit `.env` files to Git.
 
-```ini
-PORT=3001
-NODE_ENV=development
-FRONTEND_URL=http://localhost:3000
-POSTGRES_PORT=5433
-DATABASE_URL="postgresql://cip_user:cip_dev_password@localhost:5433/customer_intelligence?schema=public"
-```
+### 4.2 Run Services Locally (Without Full Docker Stack)
 
-Apply migrations and generate the Prisma client:
+1. **Start PostgreSQL:**
+   ```bash
+   docker compose up -d postgres
+   ```
 
-```bash
-npx prisma migrate dev
-```
+2. **Start the Python ML Service (`Ai/`):**
+   ```bash
+   cd Ai
+   cp .env.example .env
+   python3.12 -m venv .venv
+   source .venv/bin/activate        # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+   - Swagger Docs: `http://localhost:8000/docs`
+   - Health Check: `http://localhost:8000/health`
 
-### 3.3 Start the Backend Service
+3. **Start the NestJS Backend (`backend/`):**
+   ```bash
+   cd backend
+   cp .env.example .env
+   # Ensure POSTGRES_PASSWORD and DATABASE_URL in backend/.env match your root .env
+   npm ci
+   npx prisma generate
+   npx prisma migrate deploy
+   npm run start:dev
+   ```
+   - API Base URL: `http://localhost:3001/api`
+   - Readiness Check: `http://localhost:3001/api/health/ready`
 
-```bash
-npm run start:dev
-```
-
-The NestJS backend will listen on `http://localhost:3001`. You can verify liveness:
-
-```bash
-curl http://localhost:3001/api/health
-curl http://localhost:3001/api/health/ready
-curl http://localhost:3001/api/datasets
-```
-
-### 3.4 Start the Frontend Application
-
-In a separate terminal:
-
-```bash
-cd frontend
-npm run dev
-```
-
-The Vite development server will open at `http://localhost:3000`. API requests to `/api` are automatically proxied to the backend at port `3001`.
-
----
-
-## 4. Dataset Foundations & Next Notebook Steps
-
-The platform manages two independent analytics pipelines:
-
-1. **Retail Customer Segmentation (`uci-online-retail`):**
-   - **Source:** [UCI Machine Learning Repository — Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail)
-   - **License:** CC BY 4.0
-   - **Pipeline Task:** Transaction cleaning, RFM customer aggregation, and K-Means clustering in `notebooks/01_retail_segmentation.ipynb`.
-2. **Customer Churn Prediction (`ibm-telco-churn`):**
-   - **Source:** [IBM Telco Customer Churn](https://community.ibm.com/community/user/businessanalytics/blogs/steven-macko/2019/07/11/telco-customer-churn)
-   - **License:** IBM Community Permissive / Educational
-   - **Pipeline Task:** Leakage prevention, numeric coercion, stratified holdout evaluation (ROC-AUC), and SHAP explainability in `notebooks/02_churn_prediction.ipynb`.
-
-Before starting model training, review the technical specifications, data hygiene rules, and artifact export formats in [`docs/notebook-contract.md`](./docs/notebook-contract.md).
+4. **Start the React Frontend (`frontend/`):**
+   ```bash
+   cd frontend
+   cp .env.example .env
+   npm ci
+   npm run dev
+   ```
+   - Application UI: `http://localhost:3000` (Vite proxies `/api/*` requests to `BACKEND_URL`)
 
 ---
 
-## 5. Verification Commands
+## 5. Running with Docker
 
-Run the full automated test and build suite:
+To build and launch the entire stack (**PostgreSQL + ML Service + Backend + Frontend**) in one command:
 
 ```bash
-# Backend unit tests
-cd backend && npm run test
+# 1. Create and configure your environment file
+cp .env.example .env
+# Edit .env and set POSTGRES_PASSWORD to a secure value
 
-# Backend E2E tests (in Docker container)
-docker run --rm --network customer-intelligence-platform_default \
-  -v "$(pwd)/backend:/app" -w /app \
-  -e DATABASE_URL="postgresql://cip_user:cip_dev_password@cip-postgres:5432/customer_intelligence?schema=public" \
-  node:26-alpine npm run test:e2e
+# 2. Build and start all services
+docker compose up --build -d
 
-# Frontend lint & production build
-cd ../frontend && npm run lint && npm run build
+# 3. Check container health and logs
+docker compose ps
+docker compose logs -f
 ```
+
+Once healthy, access:
+- **Frontend Workbench:** `http://localhost:3000`
+- **Backend API:** `http://localhost:3001/api/health`
+- **ML Service Docs:** `http://localhost:8000/docs`
+
+To stop all containers (preserving database and upload volumes):
+```bash
+docker compose down
+```
+
+---
+
+## 6. Verification & Testing
+
+```bash
+# Validate Docker Compose configuration
+docker compose config
+
+# Backend unit tests and build
+cd backend && npm run build && npm run test
+
+# Frontend TypeScript check and production build
+cd frontend && npm run lint && npm run build
+
+# ML Service API tests (inside Ai/ virtual environment)
+cd Ai && pytest -q
+```
+
+---
+
+## 7. Current Status / Roadmap
+
+- **Core Platform — Complete:**
+  - PostgreSQL schema & Prisma migrations
+  - NestJS REST API gateway (`health`, `settings`, `datasets`, `churn`, `models`, `scenarios`)
+  - Python FastAPI ML inference service (`HistGradientBoostingClassifier`) with global & per-customer SHAP explainability
+  - Full React workbench UI (Overview, Live Churn Analysis, Model Evaluation, Dataset Upload & Quality Profiler)
+  - Multi-stage Dockerfiles and Docker Compose orchestration
+- **Pending / In Progress:**
+  - **Customer Segmentation (`retail-segmentation`):** Unsupervised K-Means clustering across RFM features is currently deferred / in progress. The UI placeholder is available under the **Retail Segmentation** view (`frontend/src/views/RetailSegmentationView.tsx`), awaiting training pipeline integration and dedicated ML microservice endpoints.

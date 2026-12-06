@@ -13,11 +13,7 @@ import {
   Server,
   Database,
   Activity,
-  FileSpreadsheet,
-  Layers,
-  ShieldCheck,
-  TrendingUp,
-  Cpu
+  ShieldCheck
 } from 'lucide-react';
 
 interface OverviewViewProps {

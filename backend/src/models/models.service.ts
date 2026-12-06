@@ -1,5 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { MlClientService, ModelInfoResponse } from '../ml-client/ml-client.service';
+import { Injectable } from '@nestjs/common';
+import {
+  MlClientService,
+  ModelInfoResponse,
+  FeatureImportanceResponse,
+} from '../ml-client/ml-client.service';
 
 export interface ModelSummaryDto {
   id: string;
@@ -11,6 +15,8 @@ export interface ModelSummaryDto {
   numberOfFeatures: number;
   features: string[];
   classes: Record<string, string>;
+  positiveClass?: number | string;
+  threshold?: number;
   evaluationMetrics: Record<string, number>;
   source: string;
 }
@@ -21,14 +27,14 @@ export interface ModelEvaluationDto {
   targetColumn: string;
   evaluationMetrics: Record<string, number>;
   predictionClasses: Record<string, string>;
+  positiveClass?: number | string;
+  threshold?: number;
   isRealData: boolean;
   retrievedAt: string;
 }
 
 @Injectable()
 export class ModelsService {
-  private readonly logger = new Logger(ModelsService.name);
-
   constructor(private readonly mlClient: MlClientService) {}
 
   /**
@@ -48,6 +54,8 @@ export class ModelsService {
         numberOfFeatures: info.number_of_features || (info.expected_feature_names?.length ?? 12),
         features: info.expected_feature_names || [],
         classes: info.prediction_classes || { '0': 'Stayed', '1': 'Churned' },
+        positiveClass: info.positive_class ?? 1,
+        threshold: info.threshold ?? 0.5,
         evaluationMetrics: info.evaluation_metrics || {},
         source: 'ml-service',
       },
@@ -66,8 +74,17 @@ export class ModelsService {
       targetColumn: info.target_column || 'Churn',
       evaluationMetrics: info.evaluation_metrics || {},
       predictionClasses: info.prediction_classes || { '0': 'Stayed', '1': 'Churned' },
+      positiveClass: info.positive_class ?? 1,
+      threshold: info.threshold ?? 0.5,
       isRealData: true,
       retrievedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Retrieves global SHAP feature importance from ML service
+   */
+  async getFeatureImportance(): Promise<FeatureImportanceResponse> {
+    return this.mlClient.getFeatureImportance();
   }
 }

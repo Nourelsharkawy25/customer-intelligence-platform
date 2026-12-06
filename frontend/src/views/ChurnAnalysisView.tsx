@@ -2,9 +2,11 @@ import React, { useState, useRef } from 'react';
 import { NavigationPath } from '../types';
 import {
   predictChurn,
+  explainChurn,
   predictChurnBatch,
   CustomerPredictionInput,
   ChurnPredictionResult,
+  ChurnExplanationResult,
   BatchPredictionResult,
 } from '../api/churn';
 import {
@@ -15,13 +17,11 @@ import {
   AlertCircle,
   RefreshCw,
   Brain,
-  X,
   Zap,
   TrendingUp,
-  UserCheck,
-  UserX,
-  Play,
-  ArrowRight,
+  TrendingDown,
+  Minus,
+  Sparkles,
   FileSpreadsheet,
   Download
 } from 'lucide-react';
@@ -32,8 +32,33 @@ interface ChurnAnalysisViewProps {
 
 interface ParsedCsvRecord extends CustomerPredictionInput {
   id: number;
+  actualChurn?: 0 | 1;
   isValid: boolean;
   validationError?: string;
+}
+
+function buildStrictPayload(input: CustomerPredictionInput): CustomerPredictionInput {
+  const tenure = Number(input.Tenure);
+  const usage = Number(input['Usage Frequency']);
+  const calls = Number(input['Support Calls']);
+  const totalSpend = Number(input['Total Spend']);
+
+  return {
+    Age: Number(input.Age),
+    Gender: input.Gender,
+    Tenure: tenure,
+    'Usage Frequency': usage,
+    'Support Calls': calls,
+    'Payment Delay': Number(input['Payment Delay']),
+    'Subscription Type': input['Subscription Type'],
+    'Contract Length': input['Contract Length'],
+    'Total Spend': totalSpend,
+    'Last Interaction': Number(input['Last Interaction']),
+    Spend_Per_Tenure:
+      input.Spend_Per_Tenure ?? totalSpend / (tenure > 0 ? tenure : 1),
+    Support_Calls_Per_Usage:
+      input.Support_Calls_Per_Usage ?? calls / (usage > 0 ? usage : 1),
+  };
 }
 
 export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
@@ -51,16 +76,23 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
     'Contract Length': 'Monthly',
     'Total Spend': 620,
     'Last Interaction': 12,
-    Spend_Per_Tenure: 34.44,
-    Support_Calls_Per_Usage: 0.21,
+    Spend_Per_Tenure: 620 / 18,
+    Support_Calls_Per_Usage: 3 / 14,
   });
   const [isScoring, setIsScoring] = useState(false);
   const [scoringResult, setScoringResult] = useState<ChurnPredictionResult | null>(null);
   const [scoringError, setScoringError] = useState<string | null>(null);
+  const [lastScoredPayload, setLastScoredPayload] = useState<CustomerPredictionInput | null>(null);
+
+  // Individual SHAP Explanation State
+  const [isExplaining, setIsExplaining] = useState(false);
+  const [explanationResult, setExplanationResult] = useState<ChurnExplanationResult | null>(null);
+  const [explanationError, setExplanationError] = useState<string | null>(null);
 
   // Batch CSV Upload State
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [parsedRecords, setParsedRecords] = useState<ParsedCsvRecord[]>([]);
+  const [scoredBatchRecords, setScoredBatchRecords] = useState<ParsedCsvRecord[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isRunningBatch, setIsRunningBatch] = useState(false);
   const [batchResult, setBatchResult] = useState<BatchPredictionResult | null>(null);
@@ -76,8 +108,8 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
       const tenure = typeof updated.Tenure === 'number' ? updated.Tenure : Number(updated.Tenure) || 1;
       const calls = typeof updated['Support Calls'] === 'number' ? updated['Support Calls'] : Number(updated['Support Calls']) || 0;
       const usage = typeof updated['Usage Frequency'] === 'number' ? updated['Usage Frequency'] : Number(updated['Usage Frequency']) || 1;
-      updated.Spend_Per_Tenure = Number((spend / Math.max(1, tenure)).toFixed(2));
-      updated.Support_Calls_Per_Usage = Number((calls / Math.max(1, usage)).toFixed(2));
+      updated.Spend_Per_Tenure = spend / (tenure > 0 ? tenure : 1);
+      updated.Support_Calls_Per_Usage = calls / (usage > 0 ? usage : 1);
       return updated;
     });
   };
@@ -86,23 +118,13 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
     if (e) e.preventDefault();
     setIsScoring(true);
     setScoringError(null);
+    setExplanationResult(null);
+    setExplanationError(null);
     try {
-      const payload: CustomerPredictionInput = {
-        Age: Number(scoringInput.Age),
-        Gender: scoringInput.Gender,
-        Tenure: Number(scoringInput.Tenure),
-        'Usage Frequency': Number(scoringInput['Usage Frequency']),
-        'Support Calls': Number(scoringInput['Support Calls']),
-        'Payment Delay': Number(scoringInput['Payment Delay']),
-        'Subscription Type': scoringInput['Subscription Type'],
-        'Contract Length': scoringInput['Contract Length'],
-        'Total Spend': Number(scoringInput['Total Spend']),
-        'Last Interaction': Number(scoringInput['Last Interaction']),
-        Spend_Per_Tenure: scoringInput.Spend_Per_Tenure ?? Number((Number(scoringInput['Total Spend']) / Math.max(1, Number(scoringInput.Tenure))).toFixed(2)),
-        Support_Calls_Per_Usage: scoringInput.Support_Calls_Per_Usage ?? Number((Number(scoringInput['Support Calls']) / Math.max(1, Number(scoringInput['Usage Frequency']))).toFixed(2)),
-      };
+      const payload = buildStrictPayload(scoringInput);
       const result = await predictChurn(payload);
       setScoringResult(result);
+      setLastScoredPayload(payload);
     } catch (err: any) {
       setScoringError(
         err.message || 'Failed to predict churn. Ensure ml-service container is running on port 8000 and backend is reachable.'
@@ -112,44 +134,146 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
     }
   };
 
-  // CSV Parsing Engine
+  const handleExplainPrediction = async () => {
+    const payload = lastScoredPayload || buildStrictPayload(scoringInput);
+    setIsExplaining(true);
+    setExplanationError(null);
+    try {
+      const result = await explainChurn(payload);
+      setExplanationResult(result);
+    } catch (err: any) {
+      setExplanationError(
+        err.message || 'SHAP explanation is currently unavailable (ML service returned an error). Your main prediction remains valid.'
+      );
+    } finally {
+      setIsExplaining(false);
+    }
+  };
+
+  // CSV Parsing Engine (supports ',' and ';' delimiters without silently fabricating defaults)
   const parseCSVContent = (text: string) => {
     const lines = text.split(/\r\n|\n/).filter((line) => line.trim() !== '');
     if (lines.length < 2) {
+      setParsedRecords([]);
       setParseError('CSV file must contain a header row and at least one data row.');
       return;
     }
 
-    const headers = lines[0].split(',').map((h) => h.trim().replace(/^["']|["']$/g, ''));
+    const headerLine = lines[0];
+    const commaCount = (headerLine.match(/,/g) || []).length;
+    const semicolonCount = (headerLine.match(/;/g) || []).length;
+    const delimiter = semicolonCount > commaCount ? ';' : ',';
+
+    const headers = headerLine.split(delimiter).map((h) => h.trim().replace(/^["']|["']$/g, ''));
+    const lowerHeaderSet = new Set(headers.map((h) => h.toLowerCase()));
+
+    const getCell = (rowObj: Record<string, string>, aliases: string[]): string | undefined => {
+      for (const alias of aliases) {
+        if (rowObj[alias] !== undefined) return rowObj[alias];
+      }
+      const lowerKey = Object.keys(rowObj).find((k) =>
+        aliases.some((alias) => alias.toLowerCase() === k.toLowerCase()),
+      );
+      return lowerKey ? rowObj[lowerKey] : undefined;
+    };
+
+    const parseFiniteNumber = (raw: string | undefined): number => {
+      if (raw === undefined || raw.trim() === '') return NaN;
+      const parsed = Number(raw.trim());
+      return Number.isFinite(parsed) ? parsed : NaN;
+    };
+
+    const requiredHeaderGroups = [
+      ['Age', 'age'],
+      ['Gender', 'gender'],
+      ['Tenure', 'tenure'],
+      ['Usage Frequency', 'usage_frequency', 'UsageFrequency'],
+      ['Support Calls', 'support_calls', 'SupportCalls'],
+      ['Payment Delay', 'payment_delay', 'PaymentDelay'],
+      ['Subscription Type', 'subscription_type', 'SubscriptionType'],
+      ['Contract Length', 'contract_length', 'ContractLength'],
+      ['Total Spend', 'total_spend', 'TotalSpend'],
+      ['Last Interaction', 'last_interaction', 'LastInteraction'],
+    ];
+
+    const missingGroups = requiredHeaderGroups.filter(
+      (aliases) => !aliases.some((a) => lowerHeaderSet.has(a.toLowerCase())),
+    );
+    if (missingGroups.length > 0) {
+      setParsedRecords([]);
+      setParseError(
+        `Missing required CSV columns: ${missingGroups.map((g) => g[0]).join(', ')}. Detected delimiter: '${delimiter}'.`,
+      );
+      return;
+    }
+
     const records: ParsedCsvRecord[] = [];
 
     for (let i = 1; i < lines.length; i++) {
-      const row = lines[i].split(',').map((cell) => cell.trim().replace(/^["']|["']$/g, ''));
+      const row = lines[i].split(delimiter).map((cell) => cell.trim().replace(/^["']|["']$/g, ''));
       if (row.length < headers.length) continue;
 
-      const rowObj: Record<string, any> = {};
+      const rowObj: Record<string, string> = {};
       headers.forEach((header, index) => {
-        rowObj[header] = row[index];
+        rowObj[header] = row[index] ?? '';
       });
 
-      // Parse feature fields with fallback/defaults
-      const age = Number(rowObj['Age'] ?? rowObj['age'] ?? 40);
-      const gender = rowObj['Gender'] ?? rowObj['gender'] ?? 'Female';
-      const tenure = Number(rowObj['Tenure'] ?? rowObj['tenure'] ?? 12);
-      const usageFreq = Number(rowObj['Usage Frequency'] ?? rowObj['usage_frequency'] ?? rowObj['UsageFrequency'] ?? 15);
-      const supportCalls = Number(rowObj['Support Calls'] ?? rowObj['support_calls'] ?? rowObj['SupportCalls'] ?? 2);
-      const paymentDelay = Number(rowObj['Payment Delay'] ?? rowObj['payment_delay'] ?? rowObj['PaymentDelay'] ?? 0);
-      const subType = rowObj['Subscription Type'] ?? rowObj['subscription_type'] ?? rowObj['SubscriptionType'] ?? 'Standard';
-      const contract = rowObj['Contract Length'] ?? rowObj['contract_length'] ?? rowObj['ContractLength'] ?? 'Monthly';
-      const spend = Number(rowObj['Total Spend'] ?? rowObj['total_spend'] ?? rowObj['TotalSpend'] ?? 500);
-      const lastInteract = Number(rowObj['Last Interaction'] ?? rowObj['last_interaction'] ?? rowObj['LastInteraction'] ?? 10);
+      const age = parseFiniteNumber(getCell(rowObj, ['Age', 'age']));
+      const gender = (getCell(rowObj, ['Gender', 'gender']) ?? '').trim();
+      const tenure = parseFiniteNumber(getCell(rowObj, ['Tenure', 'tenure']));
+      const usageFreq = parseFiniteNumber(
+        getCell(rowObj, ['Usage Frequency', 'usage_frequency', 'UsageFrequency']),
+      );
+      const supportCalls = parseFiniteNumber(
+        getCell(rowObj, ['Support Calls', 'support_calls', 'SupportCalls']),
+      );
+      const paymentDelay = parseFiniteNumber(
+        getCell(rowObj, ['Payment Delay', 'payment_delay', 'PaymentDelay']),
+      );
+      const subType = (
+        getCell(rowObj, ['Subscription Type', 'subscription_type', 'SubscriptionType']) ?? ''
+      ).trim();
+      const contract = (
+        getCell(rowObj, ['Contract Length', 'contract_length', 'ContractLength']) ?? ''
+      ).trim();
+      const spend = parseFiniteNumber(getCell(rowObj, ['Total Spend', 'total_spend', 'TotalSpend']));
+      const lastInteract = parseFiniteNumber(
+        getCell(rowObj, ['Last Interaction', 'last_interaction', 'LastInteraction']),
+      );
 
-      const isValid =
-        !isNaN(age) &&
-        !isNaN(tenure) &&
-        !isNaN(spend) &&
+      const rawSpendPerTenure = parseFiniteNumber(getCell(rowObj, ['Spend_Per_Tenure']));
+      const rawCallsPerUsage = parseFiniteNumber(getCell(rowObj, ['Support_Calls_Per_Usage']));
+      const rawChurn = parseFiniteNumber(getCell(rowObj, ['Churn', 'churn']));
+      const actualChurn: 0 | 1 | undefined =
+        rawChurn === 0 || rawChurn === 1 ? (rawChurn as 0 | 1) : undefined;
+
+      const hasValidNumbers =
+        Number.isFinite(age) &&
+        Number.isFinite(tenure) &&
+        Number.isFinite(usageFreq) &&
+        Number.isFinite(supportCalls) &&
+        Number.isFinite(paymentDelay) &&
+        Number.isFinite(spend) &&
+        Number.isFinite(lastInteract);
+
+      const hasValidCategories =
         ['Female', 'Male'].includes(gender) &&
+        ['Basic', 'Standard', 'Premium'].includes(subType) &&
         ['Monthly', 'Quarterly', 'Annual'].includes(contract);
+
+      const isValid = hasValidNumbers && hasValidCategories;
+
+      const spendPerTenure = Number.isFinite(rawSpendPerTenure)
+        ? rawSpendPerTenure
+        : Number.isFinite(spend) && Number.isFinite(tenure)
+        ? spend / (tenure > 0 ? tenure : 1)
+        : 0;
+
+      const callsPerUsage = Number.isFinite(rawCallsPerUsage)
+        ? rawCallsPerUsage
+        : Number.isFinite(supportCalls) && Number.isFinite(usageFreq)
+        ? supportCalls / (usageFreq > 0 ? usageFreq : 1)
+        : 0;
 
       records.push({
         id: i,
@@ -163,14 +287,16 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
         'Contract Length': contract,
         'Total Spend': spend,
         'Last Interaction': lastInteract,
-        Spend_Per_Tenure: Number((spend / Math.max(1, tenure)).toFixed(2)),
-        Support_Calls_Per_Usage: Number((supportCalls / Math.max(1, usageFreq)).toFixed(2)),
+        Spend_Per_Tenure: spendPerTenure,
+        Support_Calls_Per_Usage: callsPerUsage,
+        ...(actualChurn !== undefined ? { actualChurn } : {}),
         isValid,
-        validationError: isValid ? undefined : 'Invalid field types or out-of-range values',
+        validationError: isValid ? undefined : 'Missing numeric value or invalid categorical value',
       });
     }
 
     if (records.length === 0) {
+      setParsedRecords([]);
       setParseError('No valid data rows found in the CSV file.');
       return;
     }
@@ -186,6 +312,7 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
     setCsvFile(file);
     setBatchResult(null);
     setBatchError(null);
+    setScoredBatchRecords([]);
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -196,27 +323,19 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
   };
 
   const handleRunBatchFromCsv = async () => {
-    if (parsedRecords.length === 0) return;
+    const validRecords = parsedRecords.filter((r) => r.isValid);
+    if (validRecords.length === 0) {
+      setBatchError('No valid customer records found in CSV. Check column types and categorical values.');
+      return;
+    }
     setIsRunningBatch(true);
     setBatchError(null);
 
     try {
-      const payload: CustomerPredictionInput[] = parsedRecords.map((r) => ({
-        Age: r.Age,
-        Gender: r.Gender,
-        Tenure: r.Tenure,
-        'Usage Frequency': r['Usage Frequency'],
-        'Support Calls': r['Support Calls'],
-        'Payment Delay': r['Payment Delay'],
-        'Subscription Type': r['Subscription Type'],
-        'Contract Length': r['Contract Length'],
-        'Total Spend': r['Total Spend'],
-        'Last Interaction': r['Last Interaction'],
-        Spend_Per_Tenure: r.Spend_Per_Tenure,
-        Support_Calls_Per_Usage: r.Support_Calls_Per_Usage,
-      }));
+      const payload: CustomerPredictionInput[] = validRecords.map((r) => buildStrictPayload(r));
 
       const result = await predictChurnBatch(payload);
+      setScoredBatchRecords(validRecords);
       setBatchResult(result);
     } catch (err: any) {
       setBatchError(err.message || 'Batch prediction failed. Ensure backend and ml-service are operational.');
@@ -226,13 +345,15 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
   };
 
   const handleExportResultsCsv = () => {
-    if (!batchResult || !batchResult.predictions) return;
+    if (!batchResult || !batchResult.predictions || batchResult.predictions.length === 0) return;
 
-    let csvContent =
-      'Customer_ID,Age,Gender,Tenure,Contract_Length,Support_Calls,Payment_Delay,Total_Spend,Churn_Probability,Prediction_Label,Risk_Classification,Recommended_Action\n';
+    const hasGroundTruth = scoredBatchRecords.some((r) => r.actualChurn !== undefined);
+    let csvContent = hasGroundTruth
+      ? 'Customer_ID,Age,Gender,Tenure,Contract_Length,Support_Calls,Payment_Delay,Total_Spend,Actual_Churn,Churn_Probability,Prediction_Label,Risk_Classification,Recommended_Action\n'
+      : 'Customer_ID,Age,Gender,Tenure,Contract_Length,Support_Calls,Payment_Delay,Total_Spend,Churn_Probability,Prediction_Label,Risk_Classification,Recommended_Action\n';
 
     batchResult.predictions.forEach((p, idx) => {
-      const orig = parsedRecords[idx] || {};
+      const orig = scoredBatchRecords[idx] ?? parsedRecords[idx];
       const probPct = (p.churn_probability * 100).toFixed(1);
       const label = p.prediction === 1 ? 'Churned' : 'Retained';
       const risk = p.churn_probability >= 0.65 ? 'High Risk' : p.churn_probability >= 0.35 ? 'Medium Risk' : 'Low Risk';
@@ -243,7 +364,11 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
           ? 'Schedule Proactive Support Call & Annual Upgrade Offer'
           : 'Low Risk - Standard Product Nurture Campaign';
 
-      csvContent += `${idx + 1},${orig.Age || 40},${orig.Gender || 'Female'},${orig.Tenure || 12},${orig['Contract Length'] || 'Monthly'},${orig['Support Calls'] || 0},${orig['Payment Delay'] || 0},${orig['Total Spend'] || 500},${probPct}%,${label},${risk},"${action}"\n`;
+      const actualCol = hasGroundTruth
+        ? `,${orig?.actualChurn !== undefined ? (orig.actualChurn === 1 ? 'Churned (1)' : 'Retained (0)') : ''}`
+        : '';
+
+      csvContent += `${idx + 1},${orig?.Age ?? ''},${orig?.Gender ?? ''},${orig?.Tenure ?? ''},${orig?.['Contract Length'] ?? ''},${orig?.['Support Calls'] ?? ''},${orig?.['Payment Delay'] ?? ''},${orig?.['Total Spend'] ?? ''}${actualCol},${probPct}%,${label},${risk},"${action}"\n`;
     });
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -352,6 +477,9 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
                   });
                   setScoringResult(null);
                   setScoringError(null);
+                  setLastScoredPayload(null);
+                  setExplanationResult(null);
+                  setExplanationError(null);
                 }}
                 className="px-2.5 py-1 text-label-sm font-label-sm rounded bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant transition-colors cursor-pointer"
               >
@@ -376,6 +504,9 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
                   });
                   setScoringResult(null);
                   setScoringError(null);
+                  setLastScoredPayload(null);
+                  setExplanationResult(null);
+                  setExplanationError(null);
                 }}
                 className="px-2.5 py-1 text-label-sm font-label-sm rounded bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant transition-colors cursor-pointer"
               >
@@ -590,7 +721,7 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
                     className={`px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold uppercase ${
                       scoringResult.churn_probability >= 0.65
@@ -602,6 +733,20 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
                   >
                     {scoringResult.churn_probability >= 0.65 ? 'High Risk' : scoringResult.churn_probability >= 0.35 ? 'Medium Risk' : 'Low Risk'}
                   </span>
+
+                  <button
+                    type="button"
+                    onClick={handleExplainPrediction}
+                    disabled={isExplaining}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary border border-primary/30 font-label-sm text-label-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isExplaining ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isExplaining ? 'Explaining...' : explanationResult ? 'Refresh Explanation' : 'Explain Prediction'}</span>
+                  </button>
                 </div>
               </div>
 
@@ -642,6 +787,160 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
                 <span>Contract: {scoringInput['Contract Length']}</span>
                 <span>Spend: ${scoringInput['Total Spend']}</span>
               </div>
+
+              {/* Graceful SHAP Explanation Error (Main prediction stays intact) */}
+              {explanationError && (
+                <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-on-surface flex items-start gap-3">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-label-sm text-label-sm font-semibold text-amber-400">
+                      SHAP Explanation Unavailable
+                    </div>
+                    <div className="font-body-sm text-xs text-on-surface-variant">
+                      {explanationError}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Individual SHAP Feature Attribution Panel */}
+              {explanationResult && (() => {
+                const sortedFeatures = [...explanationResult.features].sort(
+                  (a, b) => Math.abs(b.shap_value) - Math.abs(a.shap_value)
+                );
+                const maxAbsShap = Math.max(
+                  ...sortedFeatures.map((f) => Math.abs(f.shap_value)),
+                  0.0001
+                );
+                const netShift =
+                  explanationResult.churn_probability - explanationResult.baseline_churn_probability;
+
+                return (
+                  <div className="pt-4 mt-2 border-t border-outline-variant space-y-4 animate-in fade-in duration-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-primary" />
+                        <h3 className="font-headline-sm text-label-md font-semibold text-on-surface">
+                          SHAP Prediction Drivers ({explanationResult.model_name})
+                        </h3>
+                      </div>
+                      <span className="font-mono text-[11px] text-outline">
+                        POST /api/churn/explain
+                      </span>
+                    </div>
+
+                    {/* Baseline vs Final Churn Probability */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-lg bg-surface-container border border-outline-variant">
+                        <div className="text-[11px] text-outline font-label-sm uppercase">
+                          Baseline Probability
+                        </div>
+                        <div className="font-mono font-bold text-base text-on-surface mt-0.5">
+                          {(explanationResult.baseline_churn_probability * 100).toFixed(2)}%
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-surface-container border border-outline-variant">
+                        <div className="text-[11px] text-outline font-label-sm uppercase">
+                          Net SHAP Shift
+                        </div>
+                        <div
+                          className={`font-mono font-bold text-base mt-0.5 ${
+                            netShift > 0
+                              ? 'text-rose-400'
+                              : netShift < 0
+                              ? 'text-emerald-400'
+                              : 'text-on-surface'
+                          }`}
+                        >
+                          {netShift >= 0 ? '+' : ''}
+                          {(netShift * 100).toFixed(2)}%
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-surface-container border border-primary/30">
+                        <div className="text-[11px] text-primary font-label-sm uppercase font-semibold">
+                          Final Churn Probability
+                        </div>
+                        <div className="font-mono font-bold text-base text-on-surface mt-0.5">
+                          {(explanationResult.churn_probability * 100).toFixed(2)}%
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Per-Feature SHAP Contributions */}
+                    <div className="space-y-2">
+                      {sortedFeatures.map((item) => {
+                        const isIncrease = item.impact === 'increases_churn';
+                        const isDecrease = item.impact === 'decreases_churn';
+                        const barWidth = Math.max(2, (Math.abs(item.shap_value) / maxAbsShap) * 100);
+                        const signedShap = `${item.shap_value > 0 ? '+' : ''}${item.shap_value.toFixed(4)}`;
+
+                        return (
+                          <div
+                            key={item.feature}
+                            className={`p-2.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                              isIncrease
+                                ? 'bg-rose-500/5 border-rose-500/25'
+                                : isDecrease
+                                ? 'bg-emerald-500/5 border-emerald-500/25'
+                                : 'bg-surface-container border-outline-variant'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-[200px]">
+                              {isIncrease ? (
+                                <TrendingUp className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                              ) : isDecrease ? (
+                                <TrendingDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              ) : (
+                                <Minus className="w-3.5 h-3.5 text-outline shrink-0" />
+                              )}
+                              <span className="font-sans text-xs font-semibold text-on-surface">
+                                {item.feature}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-[11px] text-on-surface-variant">
+                                {String(item.value)}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-3 flex-1 sm:max-w-xs">
+                              <div className="flex-1 h-2 rounded-full bg-surface-container-high overflow-hidden border border-outline-variant/60">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    isIncrease
+                                      ? 'bg-rose-500'
+                                      : isDecrease
+                                      ? 'bg-emerald-500'
+                                      : 'bg-outline/50'
+                                  }`}
+                                  style={{ width: `${barWidth}%` }}
+                                />
+                              </div>
+
+                              <span
+                                className={`font-mono text-xs font-bold w-20 text-right shrink-0 ${
+                                  isIncrease
+                                    ? 'text-rose-400'
+                                    : isDecrease
+                                    ? 'text-emerald-400'
+                                    : 'text-outline'
+                                }`}
+                              >
+                                {signedShap}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Interpretation Helper Text */}
+                    <p className="text-[11px] text-on-surface-variant font-sans leading-relaxed">
+                      {explanationResult.interpretation}
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -770,142 +1069,203 @@ export const ChurnAnalysisView: React.FC<ChurnAnalysisViewProps> = () => {
           </div>
 
           {/* Batch Prediction Results Section */}
-          {batchResult && (
-            <div className="p-6 rounded-2xl bg-surface-container-lowest border border-primary/30 shadow-sm space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-outline-variant">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                    <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                      Batch Prediction Results ({batchResult.total_records} Records Processed)
-                    </h2>
+          {batchResult && (() => {
+            const predictions = batchResult.predictions || [];
+            const totalScored = batchResult.total_records ?? batchResult.count ?? predictions.length;
+            const churnedCount =
+              batchResult.churn_count ?? predictions.filter((p) => p.prediction === 1).length;
+            const retainedCount =
+              batchResult.retention_count ?? predictions.filter((p) => p.prediction === 0).length;
+            const avgChurnRiskPct =
+              predictions.length > 0
+                ? (predictions.reduce((acc, p) => acc + p.churn_probability, 0) / predictions.length) * 100
+                : (batchResult.average_churn_probability ?? 0) * 100;
+            const modelName = batchResult.model_name || 'Gradient Boosting(Tuned)';
+
+            const groundTruthRows = predictions
+              .map((p, idx) => ({
+                pred: p.prediction,
+                actual: (scoredBatchRecords[idx] ?? parsedRecords[idx])?.actualChurn,
+              }))
+              .filter((row): row is { pred: 0 | 1; actual: 0 | 1 } => row.actual !== undefined);
+            const hasGroundTruth = groundTruthRows.length > 0;
+            const actualChurned = groundTruthRows.filter((r) => r.actual === 1).length;
+            const actualRetained = groundTruthRows.filter((r) => r.actual === 0).length;
+            const matchedCount = groundTruthRows.filter((r) => r.actual === r.pred).length;
+
+            return (
+              <div className="p-6 rounded-2xl bg-surface-container-lowest border border-primary/30 shadow-sm space-y-6 animate-in fade-in duration-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-outline-variant">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                      <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
+                        Batch Prediction Results ({totalScored} Records Processed)
+                      </h2>
+                    </div>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+                      Model: <strong>{modelName}</strong> &bull; Microservice Endpoint: <code>http://ml-service:8000/predict/batch</code>
+                    </p>
                   </div>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-                    Model: <strong>{batchResult.model_name}</strong> &bull; Microservice Endpoint: <code>http://ml-service:8000/predict/batch</code>
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={handleExportResultsCsv}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-body-sm text-body-sm font-semibold transition-all shadow-sm cursor-pointer shrink-0"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export Results CSV</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleExportResultsCsv}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-body-sm text-body-sm font-semibold transition-all shadow-sm cursor-pointer shrink-0"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Export Results CSV</span>
-                </button>
+                {/* KPI Summary Tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-center">
+                    <div className="font-label-sm text-label-sm text-outline uppercase">Total Scored</div>
+                    <div className="text-2xl font-mono font-bold text-on-surface mt-1">
+                      {totalScored}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-surface-container-low border border-rose-500/30 text-center">
+                    <div className="font-label-sm text-label-sm text-rose-400 uppercase font-semibold">Classified Churned</div>
+                    <div className="text-2xl font-mono font-bold text-rose-400 mt-1">
+                      {churnedCount}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-surface-container-low border border-emerald-500/30 text-center">
+                    <div className="font-label-sm text-label-sm text-emerald-400 uppercase font-semibold">Classified Retained</div>
+                    <div className="text-2xl font-mono font-bold text-emerald-400 mt-1">
+                      {retainedCount}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-surface-container-low border border-amber-500/30 text-center">
+                    <div className="font-label-sm text-label-sm text-amber-400 uppercase font-semibold">Avg Churn Risk</div>
+                    <div className="text-2xl font-mono font-bold text-amber-400 mt-1">
+                      {avgChurnRiskPct.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Ground-Truth Evaluation Bar (Shown ONLY when CSV includes Churn target column) */}
+                {hasGroundTruth && (
+                  <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+                    <span className="text-on-surface font-semibold font-sans">
+                      Ground-Truth Comparison (<code>Churn</code> column preserved locally, excluded from inference):
+                    </span>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="text-outline">
+                        Actual Retained: <strong className="text-emerald-400">{actualRetained}</strong>
+                      </span>
+                      <span className="text-outline">
+                        Actual Churned: <strong className="text-rose-400">{actualChurned}</strong>
+                      </span>
+                      <span className="text-outline">
+                        Exact Matches:{' '}
+                        <strong className="text-primary">
+                          {matchedCount}/{groundTruthRows.length} (
+                          {((matchedCount / groundTruthRows.length) * 100).toFixed(1)}%)
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Batch Prediction Data Table */}
+                <div className="overflow-x-auto border border-outline-variant rounded-xl">
+                  <table className="w-full text-left text-xs font-mono">
+                    <thead className="bg-surface-container-low text-outline uppercase border-b border-outline-variant">
+                      <tr>
+                        <th className="px-4 py-3">Customer ID</th>
+                        <th className="px-4 py-3">Profile Snapshot</th>
+                        {hasGroundTruth && <th className="px-4 py-3">Actual</th>}
+                        <th className="px-4 py-3">Prediction</th>
+                        <th className="px-4 py-3">Churn Risk %</th>
+                        <th className="px-4 py-3">Risk Level</th>
+                        <th className="px-4 py-3">Recommended Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-outline-variant">
+                      {predictions.map((p, idx) => {
+                        const orig = scoredBatchRecords[idx] ?? parsedRecords[idx];
+                        const riskLevel =
+                          p.churn_probability >= 0.65
+                            ? 'High Risk'
+                            : p.churn_probability >= 0.35
+                            ? 'Medium Risk'
+                            : 'Low Risk';
+
+                        const actionText =
+                          p.churn_probability >= 0.65
+                            ? 'Trigger Immediate VIP Retention Outreach & Discount'
+                            : p.churn_probability >= 0.35
+                            ? 'Schedule Proactive Support Call & Upgrade Offer'
+                            : 'Low Risk - Standard Product Nurture Campaign';
+
+                        return (
+                          <tr key={idx} className="hover:bg-surface-container-low/50">
+                            <td className="px-4 py-3 text-on-surface font-semibold">Customer #{idx + 1}</td>
+                            <td className="px-4 py-3 text-outline font-sans">
+                              {orig?.Age ?? '—'}y, {orig?.Gender ?? '—'}, {orig?.Tenure ?? '—'}m tenure, {orig?.['Contract Length'] ?? '—'}
+                            </td>
+                            {hasGroundTruth && (
+                              <td className="px-4 py-3">
+                                {orig?.actualChurn !== undefined ? (
+                                  <span
+                                    className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                                      orig.actualChurn === 1
+                                        ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                    }`}
+                                  >
+                                    {orig.actualChurn === 1 ? 'CHURNED (1)' : 'RETAINED (0)'}
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                            )}
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                                  p.prediction === 1
+                                    ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                                    : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                }`}
+                              >
+                                {p.prediction === 1 ? 'CHURNED (1)' : 'RETAINED (0)'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-bold text-on-surface">
+                              {(p.churn_probability * 100).toFixed(1)}%
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`font-semibold ${
+                                  p.churn_probability >= 0.65
+                                    ? 'text-rose-400'
+                                    : p.churn_probability >= 0.35
+                                    ? 'text-amber-400'
+                                    : 'text-emerald-400'
+                                }`}
+                              >
+                                {riskLevel}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-sans text-on-surface-variant font-medium">
+                              {actionText}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-
-              {/* KPI Summary Tiles */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-center">
-                  <div className="font-label-sm text-label-sm text-outline uppercase">Total Scored</div>
-                  <div className="text-2xl font-mono font-bold text-on-surface mt-1">
-                    {batchResult.total_records}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-surface-container-low border border-rose-500/30 text-center">
-                  <div className="font-label-sm text-label-sm text-rose-400 uppercase font-semibold">Classified Churned</div>
-                  <div className="text-2xl font-mono font-bold text-rose-400 mt-1">
-                    {batchResult.churn_count}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-surface-container-low border border-emerald-500/30 text-center">
-                  <div className="font-label-sm text-label-sm text-emerald-400 uppercase font-semibold">Classified Retained</div>
-                  <div className="text-2xl font-mono font-bold text-emerald-400 mt-1">
-                    {batchResult.retention_count}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-surface-container-low border border-amber-500/30 text-center">
-                  <div className="font-label-sm text-label-sm text-amber-400 uppercase font-semibold">Avg Churn Risk</div>
-                  <div className="text-2xl font-mono font-bold text-amber-400 mt-1">
-                    {batchResult.predictions
-                      ? `${(
-                          (batchResult.predictions.reduce((acc, p) => acc + p.churn_probability, 0) /
-                            batchResult.predictions.length) *
-                          100
-                        ).toFixed(1)}%`
-                      : '0.0%'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Batch Prediction Data Table */}
-              <div className="overflow-x-auto border border-outline-variant rounded-xl">
-                <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-surface-container-low text-outline uppercase border-b border-outline-variant">
-                    <tr>
-                      <th className="px-4 py-3">Customer ID</th>
-                      <th className="px-4 py-3">Profile Snapshot</th>
-                      <th className="px-4 py-3">Prediction</th>
-                      <th className="px-4 py-3">Churn Risk %</th>
-                      <th className="px-4 py-3">Risk Level</th>
-                      <th className="px-4 py-3">Recommended Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant">
-                    {batchResult.predictions.map((p, idx) => {
-                      const orig = parsedRecords[idx] || {};
-                      const riskLevel =
-                        p.churn_probability >= 0.65
-                          ? 'High Risk'
-                          : p.churn_probability >= 0.35
-                          ? 'Medium Risk'
-                          : 'Low Risk';
-
-                      const actionText =
-                        p.churn_probability >= 0.65
-                          ? 'Trigger Immediate VIP Retention Outreach & Discount'
-                          : p.churn_probability >= 0.35
-                          ? 'Schedule Proactive Support Call & Upgrade Offer'
-                          : 'Low Risk - Standard Product Nurture Campaign';
-
-                      return (
-                        <tr key={idx} className="hover:bg-surface-container-low/50">
-                          <td className="px-4 py-3 text-on-surface font-semibold">Customer #{idx + 1}</td>
-                          <td className="px-4 py-3 text-outline font-sans">
-                            {orig.Age || 40}y, {orig.Gender || 'F'}, {orig.Tenure || 12}m tenure, {orig['Contract Length'] || 'Monthly'}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
-                                p.prediction === 1
-                                  ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                                  : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                              }`}
-                            >
-                              {p.prediction === 1 ? 'CHURNED (1)' : 'RETAINED (0)'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 font-bold text-on-surface">
-                            {(p.churn_probability * 100).toFixed(1)}%
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`font-semibold ${
-                                p.churn_probability >= 0.65
-                                  ? 'text-rose-400'
-                                  : p.churn_probability >= 0.35
-                                  ? 'text-amber-400'
-                                  : 'text-emerald-400'
-                              }`}
-                            >
-                              {riskLevel}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 font-sans text-on-surface-variant font-medium">
-                            {actionText}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {batchError && (
             <div className="p-4 rounded-xl bg-error/10 border border-error/30 text-error flex items-start gap-3">

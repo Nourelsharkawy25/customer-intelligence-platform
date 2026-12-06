@@ -1,20 +1,19 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Customer Intelligence Platform — Frontend
 
-# Run and deploy your AI Studio app
+React 19 + TypeScript + Vite + Tailwind CSS workbench for live churn prediction, SHAP explainability, dataset profiling, and model evaluation.
 
-This contains everything you need to run your app locally.
+## Local Development
 
-View your app in AI Studio: https://ai.studio/apps/6e754b27-90e0-4cf0-b7c8-2fa93e39911b
+```bash
+cp .env.example .env
+npm install
+npm run dev
+```
 
-## Run Locally
+The dev server starts on `http://localhost:3000` and proxies `/api/*` requests to `BACKEND_URL` (default `http://localhost:3001`).
 
-**Prerequisites:**  Node.js
+## Scripts
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+- `npm run dev` — Start Vite development server
+- `npm run lint` — Type-check with TypeScript (`tsc --noEmit`)
+- `npm run build` — Build production static bundle into `dist/`

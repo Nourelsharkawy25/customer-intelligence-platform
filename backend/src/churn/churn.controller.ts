@@ -11,7 +11,11 @@ import {
 } from '@nestjs/common';
 import { ChurnService, ChurnHistoryItem } from './churn.service';
 import { CustomerRecordDto, BatchPredictDto } from './dto/churn-prediction.dto';
-import { ChurnPredictionResult, BatchPredictionResponse } from '../ml-client/ml-client.service';
+import {
+  ChurnPredictionResult,
+  BatchPredictionResponse,
+  ChurnExplanationResult,
+} from '../ml-client/ml-client.service';
 
 @Controller('churn')
 export class ChurnController {
@@ -32,6 +36,23 @@ export class ChurnController {
   )
   async predict(@Body() dto: CustomerRecordDto): Promise<ChurnPredictionResult> {
     return this.churnService.predictSingle(dto);
+  }
+
+  /**
+   * POST /api/churn/explain
+   * Single customer SHAP explainability analysis
+   */
+  @Post('explain')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: false,
+      transform: true,
+    }),
+  )
+  async explain(@Body() dto: CustomerRecordDto): Promise<ChurnExplanationResult> {
+    return this.churnService.explainSingle(dto);
   }
 
   /**

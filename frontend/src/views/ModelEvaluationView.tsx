@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { NavigationPath } from '../types';
-import { fetchModelEvaluation, fetchModels, ModelEvaluation, ModelSummary } from '../api/models';
 import {
-  Brain,
+  fetchModelEvaluation,
+  fetchFeatureImportance,
+  ModelEvaluation,
+  FeatureImportanceResponse,
+} from '../api/models';
+import {
   BarChart3,
   Target,
   Radar,
@@ -14,11 +18,7 @@ import {
   RefreshCw,
   AlertCircle,
   CheckCircle2,
-  Info,
   ArrowRight,
-  Database,
-  TrendingUp,
-  Layers,
   FileCheck
 } from 'lucide-react';
 
@@ -26,22 +26,52 @@ interface ModelEvaluationViewProps {
   onNavigate: (path: NavigationPath) => void;
 }
 
+const FEATURE_CONTEXT: Record<string, { category: string; impact: string }> = {
+  'Support Calls': { category: 'Interaction Friction', impact: 'Primary churn trigger. ≥4 calls indicates severe friction.' },
+  'Total Spend': { category: 'Financial Velocity', impact: 'Low cumulative spend correlates with abandonment.' },
+  'Payment Delay': { category: 'Billing Delinquency', impact: 'Delays >7 days signal financial or engagement distress.' },
+  Age: { category: 'Demographics', impact: 'Older demographic tiers exhibit higher sensitivity.' },
+  'Contract Length': { category: 'Plan Commitment', impact: 'Monthly contracts churn at 4.2x rate of Annual plans.' },
+  Gender: { category: 'Demographics', impact: 'Moderate explanatory power across customer segments.' },
+  'Last Interaction': { category: 'Engagement Recency', impact: 'Extended inactivity (>20 days) increases risk.' },
+  Tenure: { category: 'Account Lifecycle', impact: 'Accounts under 6 months display volatile retention.' },
+  Support_Calls_Per_Usage: { category: 'Engineered Ratio', impact: 'Ratio of calls to product interactions (Calls / Usage).' },
+  'Usage Frequency': { category: 'Product Activity', impact: 'Low monthly login frequency precedes churn.' },
+  Spend_Per_Tenure: { category: 'Engineered Ratio', impact: 'Monthly revenue generation rate (Spend / Tenure).' },
+  'Subscription Type': { category: 'Plan Tier', impact: 'Basic plan tier shows slightly elevated risk.' },
+};
+
 export const ModelEvaluationView: React.FC<ModelEvaluationViewProps> = ({ onNavigate }) => {
   const [evaluationData, setEvaluationData] = useState<ModelEvaluation | null>(null);
-  const [models, setModels] = useState<ModelSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [featureImportanceData, setFeatureImportanceData] = useState<FeatureImportanceResponse | null>(null);
+  const [isImportanceLoading, setIsImportanceLoading] = useState(true);
+  const [importanceError, setImportanceError] = useState<string | null>(null);
+
+  const loadFeatureImportance = async () => {
+    setIsImportanceLoading(true);
+    setImportanceError(null);
+    try {
+      const res = await fetchFeatureImportance();
+      setFeatureImportanceData(res);
+    } catch (err: any) {
+      setImportanceError(
+        err.message || 'Global SHAP feature importance is currently unavailable (ML service or backend returned an error).'
+      );
+    } finally {
+      setIsImportanceLoading(false);
+    }
+  };
 
   const loadEvaluationMetrics = async () => {
     setIsLoading(true);
     setLoadError(null);
+    loadFeatureImportance();
     try {
-      const [evalRes, modelsRes] = await Promise.all([
-        fetchModelEvaluation(),
-        fetchModels(),
-      ]);
+      const evalRes = await fetchModelEvaluation();
       setEvaluationData(evalRes);
-      setModels(modelsRes);
     } catch (err: any) {
       setLoadError(
         err.message || 'Failed to retrieve model evaluation metrics from ML service. Please ensure the backend and ml-service are running.'
@@ -77,21 +107,26 @@ export const ModelEvaluationView: React.FC<ModelEvaluationViewProps> = ({ onNavi
     accuracy: 0.93635,    // (TP + TN) / Total
   };
 
-  // Real TreeSHAP Feature Importance & Contribution Share from notebooks/customer-churn.ipynb (Cell 111 & Cell 115)
-  const shapFeatures = [
-    { feature: 'Support Calls', shapValue: 0.125564, share: 20.18, rank: 1, category: 'Interaction Friction', impact: 'Primary churn trigger. ≥4 calls indicates severe friction.' },
-    { feature: 'Total Spend', shapValue: 0.100110, share: 16.95, rank: 2, category: 'Financial Velocity', impact: 'Low cumulative spend correlates with abandonment.' },
-    { feature: 'Payment Delay', shapValue: 0.079692, share: 14.34, rank: 3, category: 'Billing Delinquency', impact: 'Delays >7 days signal financial or engagement distress.' },
-    { feature: 'Age', shapValue: 0.071463, share: 12.10, rank: 4, category: 'Demographics', impact: 'Older demographic tiers exhibit higher sensitivity.' },
-    { feature: 'Contract Length', shapValue: 0.059021, share: 10.41, rank: 5, category: 'Plan Commitment', impact: 'Monthly contracts churn at 4.2x rate of Annual plans.' },
-    { feature: 'Gender', shapValue: 0.049714, share: 8.73, rank: 6, category: 'Demographics', impact: 'Moderate explanatory power across customer segments.' },
-    { feature: 'Last Interaction', shapValue: 0.042227, share: 7.29, rank: 7, category: 'Engagement Recency', impact: 'Extended inactivity (>20 days) increases risk.' },
-    { feature: 'Tenure', shapValue: 0.017509, share: 2.99, rank: 8, category: 'Account Lifecycle', impact: 'Accounts under 6 months display volatile retention.' },
-    { feature: 'Support_Calls_Per_Usage', shapValue: 0.004988, share: 2.79, rank: 9, category: 'Engineered Ratio', impact: 'Ratio of calls to product interactions (Calls / Usage).' },
-    { feature: 'Usage Frequency', shapValue: 0.012770, share: 2.09, rank: 10, category: 'Product Activity', impact: 'Low monthly login frequency precedes churn.' },
-    { feature: 'Spend_Per_Tenure', shapValue: 0.002738, share: 1.42, rank: 11, category: 'Engineered Ratio', impact: 'Monthly revenue generation rate (Spend / Tenure).' },
-    { feature: 'Subscription Type', shapValue: 0.004059, share: 0.72, rank: 12, category: 'Plan Tier', impact: 'Basic plan tier shows slightly elevated risk.' },
-  ];
+  const sortedShapImportance = React.useMemo(() => {
+    if (!featureImportanceData?.feature_importance?.length) return [];
+    const sorted = [...featureImportanceData.feature_importance].sort(
+      (a, b) => b.mean_abs_shap_value - a.mean_abs_shap_value
+    );
+    const totalShap = sorted.reduce((sum, item) => sum + item.mean_abs_shap_value, 0);
+    const maxShap = sorted[0]?.mean_abs_shap_value || 1;
+    return sorted.map((item, idx) => {
+      const ctx = FEATURE_CONTEXT[item.feature];
+      return {
+        feature: item.feature,
+        shapValue: item.mean_abs_shap_value,
+        share: totalShap > 0 ? (item.mean_abs_shap_value / totalShap) * 100 : 0,
+        barPct: maxShap > 0 ? Math.max(3, (item.mean_abs_shap_value / maxShap) * 100) : 0,
+        rank: idx + 1,
+        category: ctx?.category || 'Model Feature',
+        impact: ctx?.impact,
+      };
+    });
+  }, [featureImportanceData]);
 
   // Real Model Comparison Benchmark from notebooks/customer-churn.ipynb (Validation N = 80,833)
   const notebookModelComparisons = [
@@ -470,66 +505,115 @@ export const ModelEvaluationView: React.FC<ModelEvaluationViewProps> = ({ onNavi
         </div>
       </div>
 
-      {/* TREESHAP FEATURE IMPORTANCE & CONTRIBUTION CHART (Extracted from Notebook Cell 111) */}
+      {/* LIVE GLOBAL SHAP FEATURE IMPORTANCE & CONTRIBUTION CHART (GET /api/models/feature-importance) */}
       <div className="p-6 rounded-2xl bg-surface-container-lowest border border-outline-variant shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-outline-variant gap-2">
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-primary" />
               <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                TreeSHAP Feature Importance &amp; Contribution Share
+                Global SHAP Feature Importance &amp; Contribution Share
               </h2>
             </div>
             <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-              Exact Mean Absolute SHAP values and percentage contribution shares calculated across 1,000 validation samples (<code>shap.Explainer</code> in <code>customer-churn.ipynb</code>).
+              Live Mean Absolute SHAP values sorted by importance from{' '}
+              <code>GET /api/models/feature-importance</code> (
+              {featureImportanceData?.model_name || 'Gradient Boosting(Tuned)'} &bull;{' '}
+              <code>{featureImportanceData?.method || 'mean_absolute_shap_value'}</code>).
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-full text-xs font-semibold font-mono bg-primary/10 text-primary border border-primary/25 shrink-0 self-start sm:self-center">
-            Exact SHAP Values (Cell 111)
+            {isImportanceLoading
+              ? 'Loading Live SHAP...'
+              : featureImportanceData
+              ? 'Live API SHAP Values'
+              : 'SHAP Unavailable'}
           </span>
         </div>
 
-        {/* Horizontal Progress Bars for 12 Features */}
-        <div className="space-y-3">
-          {shapFeatures.map((f) => (
-            <div key={f.feature} className="p-3 rounded-xl bg-surface-container-low border border-outline-variant hover:border-primary/40 transition-colors">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-primary/10 text-primary font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                    #{f.rank}
-                  </span>
-                  <span className="font-sans font-semibold text-on-surface text-sm">{f.feature}</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-surface-container-high text-outline">
-                    {f.category}
-                  </span>
+        {/* Loading State */}
+        {isImportanceLoading && sortedShapImportance.length === 0 && (
+          <div className="p-6 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-center gap-3 text-on-surface-variant font-body-sm">
+            <RefreshCw className="w-4 h-4 animate-spin text-primary" />
+            <span>Loading global SHAP feature importance from ML service...</span>
+          </div>
+        )}
+
+        {/* Graceful Error Notice (Non-blocking) */}
+        {importanceError && (
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-on-surface flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-label-md text-label-md font-semibold text-amber-400">
+                  Global Feature Importance Temporarily Unavailable
                 </div>
-
-                <div className="flex items-center gap-4 font-mono text-xs shrink-0">
-                  <span className="text-outline">Mean |SHAP|: <strong className="text-on-surface">{f.shapValue.toFixed(4)}</strong></span>
-                  <span className="text-primary font-bold">{f.share.toFixed(2)}% share</span>
+                <div className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+                  {importanceError}
                 </div>
-              </div>
-
-              {/* Animated Progress Bar */}
-              <div className="w-full bg-surface-container-high h-2.5 rounded-full overflow-hidden border border-outline-variant/60">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    f.rank <= 3
-                      ? 'bg-primary'
-                      : f.rank <= 5
-                      ? 'bg-secondary'
-                      : 'bg-outline/60'
-                  }`}
-                  style={{ width: `${Math.max(3, (f.share / 20.18) * 100)}%` }}
-                />
-              </div>
-
-              <div className="mt-1.5 text-[11px] text-on-surface-variant font-sans">
-                {f.impact}
               </div>
             </div>
-          ))}
-        </div>
+            <button
+              type="button"
+              onClick={loadFeatureImportance}
+              disabled={isImportanceLoading}
+              className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-variant text-xs font-medium text-on-surface shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Horizontal Ranked Bars for Features */}
+        {sortedShapImportance.length > 0 && (
+          <div className="space-y-3">
+            {sortedShapImportance.map((f) => (
+              <div
+                key={f.feature}
+                className="p-3 rounded-xl bg-surface-container-low border border-outline-variant hover:border-primary/40 transition-colors"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-primary/10 text-primary font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                      #{f.rank}
+                    </span>
+                    <span className="font-sans font-semibold text-on-surface text-sm">{f.feature}</span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-surface-container-high text-outline">
+                      {f.category}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-4 font-mono text-xs shrink-0">
+                    <span className="text-outline">
+                      Mean |SHAP|: <strong className="text-on-surface">{f.shapValue.toFixed(4)}</strong>
+                    </span>
+                    <span className="text-primary font-bold">{f.share.toFixed(2)}% share</span>
+                  </div>
+                </div>
+
+                {/* Horizontal Bar */}
+                <div className="w-full bg-surface-container-high h-2.5 rounded-full overflow-hidden border border-outline-variant/60">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      f.rank <= 3
+                        ? 'bg-primary'
+                        : f.rank <= 5
+                        ? 'bg-secondary'
+                        : 'bg-outline/60'
+                    }`}
+                    style={{ width: `${f.barPct}%` }}
+                  />
+                </div>
+
+                {f.impact && (
+                  <div className="mt-1.5 text-[11px] text-on-surface-variant font-sans">
+                    {f.impact}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Model Architecture & Lineage Card */}

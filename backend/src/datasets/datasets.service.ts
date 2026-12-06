@@ -149,7 +149,8 @@ export class DatasetsService implements OnModuleInit {
       throw new BadRequestException('Only .csv files are supported. Please upload a valid CSV file.');
     }
 
-    const uploadsDir = path.resolve(process.cwd(), 'storage', 'uploads');
+    const storageRoot = process.env.STORAGE_PATH || path.join(process.cwd(), 'storage');
+    const uploadsDir = path.resolve(storageRoot, 'uploads');
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
@@ -305,30 +306,48 @@ export class DatasetsService implements OnModuleInit {
     const spendPerTenureIdx = getColIndex('Spend_Per_Tenure');
     const supportCallsPerUsageIdx = getColIndex('Support_Calls_Per_Usage');
 
+    const parseNum = (idx: number, fallback: number): number => {
+      if (idx < 0) return fallback;
+      const raw = valsRef[idx];
+      if (raw === undefined || raw === '') return fallback;
+      const num = Number(raw);
+      return Number.isFinite(num) ? num : fallback;
+    };
+    const parseStr = (idx: number, fallback: string): string => {
+      if (idx < 0) return fallback;
+      const raw = valsRef[idx];
+      return raw && raw.length > 0 ? raw : fallback;
+    };
+
     const records: CustomerRecordDto[] = [];
     const dataLines = lines.slice(1);
+    let valsRef: string[] = [];
 
     for (const line of dataLines) {
-      const vals = line.split(delimiter).map((v) => v.replace(/^["']|["']$/g, '').trim());
+      valsRef = line.split(delimiter).map((v) => v.replace(/^["']|["']$/g, '').trim());
 
-      const age = Number(vals[ageIdx]) || 30;
-      const gender = vals[genderIdx] || 'Female';
-      const tenure = Number(vals[tenureIdx]) || 1;
-      const usage = Number(vals[usageIdx]) || 1;
-      const support = Number(vals[supportIdx]) || 0;
-      const paymentDelay = Number(vals[paymentIdx]) || 0;
-      const subscriptionType = vals[subscriptionIdx] || 'Standard';
-      const contractLength = vals[contractIdx] || 'Monthly';
-      const totalSpend = Number(vals[totalSpendIdx]) || 0;
-      const lastInteraction = Number(vals[lastInteractionIdx]) || 0;
+      const age = parseNum(ageIdx, 30);
+      const gender = parseStr(genderIdx, 'Female');
+      const tenure = parseNum(tenureIdx, 1);
+      const usage = parseNum(usageIdx, 1);
+      const support = parseNum(supportIdx, 0);
+      const paymentDelay = parseNum(paymentIdx, 0);
+      const subscriptionType = parseStr(subscriptionIdx, 'Standard');
+      const contractLength = parseStr(contractIdx, 'Monthly');
+      const totalSpend = parseNum(totalSpendIdx, 0);
+      const lastInteraction = parseNum(lastInteractionIdx, 0);
 
-      const spendPerTenure = spendPerTenureIdx >= 0 && vals[spendPerTenureIdx]
-        ? Number(vals[spendPerTenureIdx])
-        : Number((totalSpend / Math.max(1, tenure)).toFixed(2));
+      const spendPerTenure =
+        spendPerTenureIdx >= 0 && valsRef[spendPerTenureIdx] !== undefined && valsRef[spendPerTenureIdx] !== ''
+          ? parseNum(spendPerTenureIdx, totalSpend / (tenure > 0 ? tenure : 1))
+          : totalSpend / (tenure > 0 ? tenure : 1);
 
-      const supportCallsPerUsage = supportCallsPerUsageIdx >= 0 && vals[supportCallsPerUsageIdx]
-        ? Number(vals[supportCallsPerUsageIdx])
-        : Number((support / Math.max(1, usage)).toFixed(2));
+      const supportCallsPerUsage =
+        supportCallsPerUsageIdx >= 0 &&
+        valsRef[supportCallsPerUsageIdx] !== undefined &&
+        valsRef[supportCallsPerUsageIdx] !== ''
+          ? parseNum(supportCallsPerUsageIdx, support / (usage > 0 ? usage : 1))
+          : support / (usage > 0 ? usage : 1);
 
       records.push({
         Age: age,

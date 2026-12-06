@@ -12,8 +12,11 @@ export interface ModelInfoResponse {
   project_name: string;
   number_of_features: number;
   expected_feature_names: string[];
+  feature_schema?: Record<string, string>;
   target_column: string;
   prediction_classes: Record<string, string>;
+  positive_class?: number | string;
+  threshold?: number;
   evaluation_metrics: Record<string, number>;
 }
 
@@ -27,7 +30,42 @@ export interface ChurnPredictionResult {
 
 export interface BatchPredictionResponse {
   count: number;
+  total_records?: number;
+  churn_count?: number;
+  retention_count?: number;
+  average_churn_probability?: number;
+  model_name?: string;
+  timestamp?: string;
   predictions: ChurnPredictionResult[];
+}
+
+export interface FeatureImportanceItem {
+  feature: string;
+  mean_abs_shap_value: number;
+}
+
+export interface FeatureImportanceResponse {
+  model_name: string;
+  method: string;
+  feature_names: string[];
+  feature_importance: FeatureImportanceItem[];
+}
+
+export interface ShapFeatureImpact {
+  feature: string;
+  value: number | string;
+  shap_value: number;
+  impact: 'increases_churn' | 'decreases_churn' | 'no_effect';
+}
+
+export interface ChurnExplanationResult {
+  model_name: string;
+  prediction: number;
+  prediction_label: string;
+  churn_probability: number;
+  baseline_churn_probability: number;
+  features: ShapFeatureImpact[];
+  interpretation: string;
 }
 
 @Injectable()
@@ -84,6 +122,28 @@ export class MlClientService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ records }),
+    });
+    return response.json();
+  }
+
+  /**
+   * Retrieves global SHAP feature importance from GET /feature-importance
+   */
+  async getFeatureImportance(): Promise<FeatureImportanceResponse> {
+    const url = `${this.getBaseUrl()}/feature-importance`;
+    const response = await this.request(url, { method: 'GET' });
+    return response.json();
+  }
+
+  /**
+   * Calls POST /explain for a single customer record to obtain SHAP explanation
+   */
+  async explainPrediction(record: Record<string, any>): Promise<ChurnExplanationResult> {
+    const url = `${this.getBaseUrl()}/explain`;
+    const response = await this.request(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
     });
     return response.json();
   }
