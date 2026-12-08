@@ -1,0 +1,14 @@
+{
+    "0": {
+        "label": "Lapsed one-time buyers",
+        "description": "Bought once, long ago (median recency about 136 days). At risk of being lost."
+    },
+    "1": {
+        "label": "Loyal high-value",
+        "description": "Recent, repeat, high-spending customers (median 5 orders, recency about 22 days)."
+    },
+    "2": {
+        "label": "New recent customers",
+        "description": "Recently acquired one-time buyers (median recency about 29 days, tenure about 37 days)."
+    }
+}

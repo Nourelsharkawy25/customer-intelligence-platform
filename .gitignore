@@ -85,3 +85,6 @@ Ai/deployment/*.png
 !Ai/deployment/customer_churn_model.joblib
 !Ai/deployment/gradient_boosting_shap_importance.csv
 !Ai/deployment/shap_background_encoded.pkl
+!Ai/deployment/segmentation/customer_segmentation_pipeline.joblib
+!Ai/deployment/segmentation/cluster_business_profiles.csv
+!Ai/tests/fixtures/segments_sample.csv

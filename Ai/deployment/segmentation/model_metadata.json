@@ -1,0 +1,44 @@
+{
+    "project_name": "Online Retail Customer Segmentation",
+    "model": {
+        "name": "KMeans",
+        "parameters": {
+            "n_clusters": 3,
+            "init": "k-means++",
+            "n_init": 10,
+            "max_iter": 300,
+            "algorithm": "lloyd",
+            "random_state": 42
+        }
+    },
+    "preprocessing": {
+        "method": "Log_StandardScaler",
+        "steps": [
+            "imputer",
+            "log_transform",
+            "scaler"
+        ]
+    },
+    "features": [
+        "RecencyDays",
+        "Frequency",
+        "Monetary",
+        "CustomerTenureDays"
+    ],
+    "dataset": {
+        "observation_cutoff": "2011-09-01",
+        "number_of_customers": 3314,
+        "number_of_features": 4
+    },
+    "evaluation": {
+        "silhouette_score": 0.40978453367846496,
+        "davies_bouldin_score": 0.8600200473503916,
+        "calinski_harabasz_score": 2093.592002063518,
+        "mean_stability_ari": 0.9675805789492831
+    },
+    "software": {
+        "python_library": "scikit-learn",
+        "sklearn_version": "1.6.1"
+    },
+    "export_date": "2026-11-28T10:04:36.264650"
+}

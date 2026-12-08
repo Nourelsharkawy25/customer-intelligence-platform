@@ -133,3 +133,13 @@ The `Procfile` already contains this command. Railway supplies `$PORT`; do not s
 The production service needs these files under `deployment/`: `customer_churn_model.joblib`, `feature_schema.json`, `model_metadata.json`, `final_results.json`, `category_mappings.json`, `shap_feature_names.json`, `gradient_boosting_shap_importance.csv`, and `shap_background_encoded.pkl`.
 
 The following are not loaded by the production API and do not need to be uploaded to Railway: `Datasets/`, `customer-churn.ipynb`, `Explain/`, `gradient_boosting_shap_values.npy`, `gradient_boosting_summary.png`, `gradient_boosting_importance.png`, `gradient_boosting_permutation_importance.csv`, `gradient_boosting_rank_comparison.csv`, `shap_sample.pkl`, `shap_sample_encoded.pkl`, and `shap_background.pkl`. Do not upload training data or notebooks containing customer records to a public repository; verify any notebook outputs before sharing.
+
+## Customer segmentation endpoints
+
+The service also serves the exported K-Means customer segmentation model (artifacts in `deployment/segmentation/`). It is loaded on first use and is independent of the churn model.
+
+- `GET /segmentation/model-info` returns features, cluster names/profiles and evaluation metrics.
+- `POST /segmentation/predict/records` accepts `{"records": [{"CustomerID": "1", "RecencyDays": 10, "Frequency": 5, "Monetary": 2000, "CustomerTenureDays": 200}]}`.
+- `POST /segmentation/predict/csv[?snapshot_date=YYYY-MM-DD]` accepts a CSV as the raw request body (`Content-Type: text/csv`). The file is either raw Online Retail transactions (`InvoiceNo, StockCode, Description, Quantity, InvoiceDate, UnitPrice, CustomerID, Country`), which are cleaned and aggregated exactly as in the training notebook, or a customer table that already has `RecencyDays, Frequency, Monetary, CustomerTenureDays`. For transactions, recency and tenure are measured at `snapshot_date` (default: the day after the latest InvoiceDate; training used 2011-09-01).
+
+Optional golden test against the raw dataset: `ONLINE_RETAIL_FILE=/path/to/Online_Retail.xlsx pytest -q tests/test_segmentation_api.py` (needs `openpyxl` for `.xlsx`).
