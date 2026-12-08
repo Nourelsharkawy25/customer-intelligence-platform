@@ -8,6 +8,7 @@ import { MlClientModule } from './ml-client/ml-client.module';
 import { ChurnModule } from './churn/churn.module';
 import { ModelsModule } from './models/models.module';
 import { ScenariosModule } from './scenarios/scenarios.module';
+import { SegmentationModule } from './segmentation/segmentation.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ScenariosModule } from './scenarios/scenarios.module';
     ChurnModule,
     ModelsModule,
     ScenariosModule,
+    SegmentationModule,
   ],
 })
 export class AppModule {}

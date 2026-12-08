@@ -1,0 +1,29 @@
+{
+    "project_name": "Online Retail Customer Segmentation",
+    "model_type": "KMeans",
+    "features": [
+        {
+            "name": "RecencyDays",
+            "dtype": "int64"
+        },
+        {
+            "name": "Frequency",
+            "dtype": "int64"
+        },
+        {
+            "name": "Monetary",
+            "dtype": "float64"
+        },
+        {
+            "name": "CustomerTenureDays",
+            "dtype": "int64"
+        }
+    ],
+    "feature_order": [
+        "RecencyDays",
+        "Frequency",
+        "Monetary",
+        "CustomerTenureDays"
+    ],
+    "number_of_features": 4
+}

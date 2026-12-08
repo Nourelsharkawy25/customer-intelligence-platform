@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.model_loader import DeploymentArtifacts, DeploymentLoadError, load_deployment
 from app.schemas import create_customer_model
+from app.segmentation.router import router as segmentation_router
 from app.services.prediction_service import PredictionService
 from app.services.shap_service import ShapArtifactError, ShapExplanationService
 
@@ -76,6 +77,9 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+app.include_router(segmentation_router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,0 +1,4 @@
+KMeans_Cluster,Customers,Recency,Frequency,Monetary,AverageOrderValue,ProductDiversity
+0,1811,136.0,1.0,330.62,232.51333333333332,19.0
+1,1088,22.0,5.0,1799.4450000000002,342.8157142857143,69.0
+2,415,29.0,1.0,309.4,255.91,19.0
