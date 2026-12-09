@@ -72,3 +72,58 @@ model PredictionRun {
   @@index([createdAt])
   @@index([modelVersion])
 }
+
+// Customer Segmentation (K-Means) cluster definitions, synchronized from the AI service.
+// Independent of Dataset: no foreign keys to it (Dataset rows are reset on startup).
+model SegmentationCluster {
+  id            String   @id @default(uuid())
+  clusterNumber Int      @unique @map("cluster_number")
+  label         String
+  metadata      Json     // original cluster object returned by the AI service model-info
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("segmentation_clusters")
+}
+
+// One scored upload (or batch) of customers.
+model SegmentationRun {
+  id               String            @id @default(uuid())
+  modelName        String            @map("model_name")
+  inputType        String            @map("input_type") // 'transactions' | 'customer_features' | 'records'
+  sourceFilename   String?           @map("source_filename")
+  snapshotDate     DateTime?         @map("snapshot_date") @db.Date
+  rowsRead         Int               @map("rows_read")
+  customersScored  Int               @map("customers_scored")
+  customersSkipped Int               @map("customers_skipped")
+  skipped          Json              // up to 100 skipped rows with reasons, as returned by the AI service
+  skippedTruncated Boolean           @default(false) @map("skipped_truncated")
+  warnings         Json
+  cleaning         Json?
+  clusterCounts    Json              @map("cluster_counts")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  customers        CustomerSegment[]
+
+  @@map("segmentation_runs")
+  @@index([createdAt])
+}
+
+// One customer's predicted segment within a run. The same customer can appear in many runs,
+// and customerId is not assumed to be present or unique.
+model CustomerSegment {
+  id            String          @id @default(uuid())
+  runId         String          @map("run_id")
+  run           SegmentationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  customerId    String?         @map("customer_id")
+  clusterNumber Int             @map("cluster_number")
+  clusterLabel  String          @map("cluster_label")
+  recencyDays   Float           @map("recency_days")
+  frequency     Float
+  monetary      Float
+  tenureDays    Float           @map("tenure_days")
+  country       String?
+
+  @@map("customer_segments")
+  @@index([runId, clusterNumber])
+  @@index([customerId])
+}
