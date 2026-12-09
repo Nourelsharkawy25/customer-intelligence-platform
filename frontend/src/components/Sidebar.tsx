@@ -1,6 +1,14 @@
+
 import React from 'react';
 import { NavigationPath } from '../types';
-import { LayoutDashboard, Sliders, ShieldCheck, Database, PieChart, X } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Sliders,
+  ShieldCheck,
+  Database,
+  PieChart,
+  X
+} from 'lucide-react';
 
 interface SidebarProps {
   currentPath: NavigationPath;
@@ -39,9 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       path: 'retail-segmentation' as NavigationPath,
       label: 'Retail Segmentation',
-      icon: PieChart,
-      badge: 'Coming Soon',
-      badgeColor: 'bg-primary/10 text-primary border border-primary/20'
+      icon: PieChart
     }
   ];
 
@@ -74,6 +80,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="w-6 h-6 rounded-lg bg-primary flex items-center justify-center text-on-primary font-label-md text-label-md font-bold shrink-0">
                 CI
               </div>
+
               <div className="flex items-center gap-space-xs truncate">
                 <span className="font-headline-sm text-headline-sm text-on-surface truncate font-semibold">
                   Customer Intel
@@ -101,16 +108,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>Platform Workspace</span>
               <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
             </div>
+
             <div className="font-headline-sm text-body-sm text-on-surface truncate font-semibold">
               Customer Intelligence
             </div>
           </div>
 
-          {/* Navigation Items (5 Active Views) */}
+          {/* Navigation Items */}
           <nav className="flex-1 px-space-sm py-space-sm space-y-0.5 overflow-y-auto">
             {navItems.map((item) => {
               const isActive = currentPath === item.path;
               const Icon = item.icon;
+
               return (
                 <button
                   key={item.path}
@@ -127,19 +136,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       isActive ? 'text-primary' : 'text-outline'
                     }`}
                   />
+
                   <span className="font-body-md text-body-md flex-1 truncate">
                     {item.label}
                   </span>
-                  {item.badge && (
-                    <span
-                      className={`font-label-sm text-label-sm px-1.5 py-0.5 rounded ${
-                        item.badgeColor || 'bg-surface-container text-on-surface-variant'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                  {isActive && !item.badge && (
+
+                  {isActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                   )}
                 </button>
@@ -156,17 +158,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 Services Online
               </span>
-              <span className="font-label-sm text-label-sm text-outline">Docker Stack</span>
+
+              <span className="font-label-sm text-label-sm text-outline">
+                Docker Stack
+              </span>
             </div>
+
             <div className="font-label-sm text-label-sm text-on-surface-variant truncate font-mono">
               ML: Python 3.12 (GBM)
             </div>
+
             <div className="font-label-sm text-label-sm text-outline truncate font-mono text-[9px]">
               FastAPI &bull; NestJS &bull; Postgres
             </div>
           </div>
+
           <div className="flex items-center justify-between px-space-xs pt-1 font-mono">
-            <span className="font-label-sm text-label-sm text-outline">CIP Platform</span>
+            <span className="font-label-sm text-label-sm text-outline">
+              CIP Platform
+            </span>
           </div>
         </div>
       </aside>
